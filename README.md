@@ -124,8 +124,10 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
 ## Building
 
 1. JDK 21.
-2. Put the CC CEE addon jar (`computercraft_cee_addon-*.jar`) into `libs/`. It is not on any maven and is not redistributed here. CC: Tweaked is pulled from Modrinth.
+2. Optional: put the CC CEE addon jar (`computercraft_cee_addon-*.jar`) into `libs/`. It is not on any maven and is not redistributed here. CC: Tweaked is pulled from Modrinth.
 3. `./gradlew build` (Windows: `gradlew.bat build`). The jar ends up in `build/libs/`.
+
+Without the addon jar the build uses the compile-only API stubs in `src/stubs/java`. GitHub Actions builds every push this way. Pushing a tag `v*` publishes a release with the jar and `grid.lua`.
 
 ## License
 
