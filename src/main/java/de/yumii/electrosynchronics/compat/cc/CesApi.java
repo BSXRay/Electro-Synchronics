@@ -230,6 +230,9 @@ public class CesApi implements ILuaAPI {
         t.put("tripCurrent", d.tripCurrent);
         t.put("tripDelay", d.tripDelay);
         t.put("openReason", d.openReason);
+        SmartThreePhaseAlternatorBrushesDevice gen = d.generator();
+        t.put("energy", gen.energyPercent());
+        t.put("capacity", (double) Math.abs(gen.stress));
         return t;
     }
 

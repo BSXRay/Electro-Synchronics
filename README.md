@@ -72,6 +72,7 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
   breaker = true, sync = true,
   tripped = false, tripReason = "", tripCurrent = 60, tripDelay = 1.0,
   openReason = "drive lost",                    -- why the mod opened the breaker by itself last time
+  energy = 85.0, capacity = 4096,               -- CEE winding energy buffer in % (near 0 = overloaded), stress per tick
 }
 ```
 

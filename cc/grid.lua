@@ -172,6 +172,7 @@ local function read(g, s)
   g.breaker, g.sync = s.breaker, s.sync
   g.tripped, g.tripInfo = s.tripped, s.tripReason
   g.openReason = s.openReason
+  g.E = s.energy
   if s.tripCurrent ~= MAX_CURRENT or s.tripDelay ~= TRIP_DELAY then
     ces.setTripCurrent(PIN, g.id, MAX_CURRENT, TRIP_DELAY)
   end
@@ -279,7 +280,15 @@ local function drawBox(g, x, y)
     put(x + 10, y + p, rpad(fmtA(g.I[p]), 6), over and colours.red or colours.blue, bg)
   end
 
-  put(x, y + 4, " P " .. rpad(fmtW(g.P), w - 3), colours.black, bg)
+  -- red = this generator takes power FROM the grid (pushed into it by the others)
+  local back = (g.P or 0) < -100
+  put(x, y + 4, " P ", colours.black, bg)
+  put(x + 3, y + 4, rpad(fmtW(g.P), w - 8), back and colours.red or colours.black, bg)
+  -- CEE energy buffer of the windings: near 0 % = generator overloaded (shares get erratic)
+  if g.E then
+    local ec = g.E < 20 and colours.red or g.E < 60 and colours.orange or colours.green
+    put(x + w - 5, y + 4, ("E%3d%%"):format(math.floor(g.E + 0.5)), ec, bg)
+  end
   -- phase offset to the grid in degrees (\176 = degree sign)
   local off = g.off and ("%+6.1f\176"):format(g.off) or "    --"
   put(x, y + 5, (" %4.1fHz %s"):format(g.f or 0, off), colours.black, bg)
@@ -314,7 +323,8 @@ local function draw()
   local total, online, f, v = 0, 0, 0, 0
   for _, g in ipairs(gens) do
     if g.status == "ONLINE" then
-      total = total + math.abs(g.P or 0); online = online + 1; f = g.f; v = math.max(v, g.G[1] or 0)
+      total = total + (g.P or 0);   -- signed: power pushed between generators cancels out
+      online = online + 1; f = g.f; v = math.max(v, g.G[1] or 0)
     end
   end
   put(1, 1, (" "):rep(W), colours.white, colours.blue)

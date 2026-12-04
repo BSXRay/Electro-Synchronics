@@ -267,6 +267,12 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         this.slowEmf = this.slowEmf <= 0 || driveLost ? emf : this.slowEmf + (emf - this.slowEmf) * 0.025;
     }
 
+    /** CEE energy buffer of the windings, 0..100 % (refills by stress per tick, holds 10 ticks). */
+    public double energyPercent() {
+        double max = Math.abs(stress) * 10;
+        return max <= 0 ? 0 : Mth.clamp(storedEnergy.get() / max * 100, 0, 100);
+    }
+
     /** The device whose rotor actually generates (this one, or the paired brush). */
     public SmartThreePhaseAlternatorBrushesDevice generator() {
         if (generating || otherBrush == null)
