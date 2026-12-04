@@ -134,6 +134,8 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
 Third-party code:
 - The alternator backend (`VirtualRotor`, the winding / generator logic) is ported from
   [Create: Electro Energetics](https://github.com/george8188625/Create-Electro-Energetics) by George VI. MIT License, Copyright (c) 2025 George VI. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- The rectifier models (CEE Three Phase Rectifier, CEE Grid-Coupling Rectifier) are from
+  [CIO Interoperable](https://github.com/KingSpios/cio_interoperable) by KingSpios, edited by me. MIT License, Copyright (c) 2026 KingSpios. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The NeoForge MDK template files are under their own MIT license, see [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt).
 
 ## AI disclosure

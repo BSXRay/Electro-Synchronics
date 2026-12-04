@@ -37,7 +37,8 @@ public class CeeRectifierBlock extends SimpleElectricalDeviceBlock<RectifierDevi
         implements IBE<RectifierBlockEntity> {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    public static final int DC_POSITIVE = 0, DC_NEGATIVE = 1, DATA = 2, L1 = 3, L2 = 4, L3 = 5, NEUTRAL = 6;
+    // ids 2 (DATA) and 6 (NEUTRAL) are gone; the others keep their numbers so placed wires stay valid
+    public static final int DC_POSITIVE = 0, DC_NEGATIVE = 1, L1 = 3, L2 = 4, L3 = 5;
 
     private static AABB box16(double x1, double y1, double z1, double x2, double y2, double z2) {
         return new AABB(x1 / 16, y1 / 16, z1 / 16, x2 / 16, y2 / 16, z2 / 16);
@@ -47,9 +48,8 @@ public class CeeRectifierBlock extends SimpleElectricalDeviceBlock<RectifierDevi
     static final AABB BUTTON = box16(5, 5, 8.5, 7, 7, 10.5);
     private static final AABB TOP_RAIL = box16(3, 14, 12, 13, 16, 16);
     private static final AABB BOTTOM_RAIL = box16(3, 0, 12, 13, 2, 16);
-    private static final AABB DATA_PIN = box16(1, 7, 11, 2, 11, 15);
-    private static final AABB[] PINS = {TOP_RAIL, BOTTOM_RAIL, DATA_PIN};
-    private static final AABB[] MODEL_BOXES = {box16(2, 2, 9, 14, 14, 16), TOP_RAIL, BOTTOM_RAIL, DATA_PIN, OUTPUT_KNOB, BUTTON};
+    private static final AABB[] PINS = {TOP_RAIL, BOTTOM_RAIL};
+    private static final AABB[] MODEL_BOXES = {box16(2, 2, 9, 14, 14, 16), TOP_RAIL, BOTTOM_RAIL, OUTPUT_KNOB, BUTTON};
     private static final VoxelShape[] SHAPES = {shape(0), shape(90), shape(180), shape(270)};
 
     public enum Zone { NONE, KNOB, BUTTON, BODY }
@@ -60,8 +60,7 @@ public class CeeRectifierBlock extends SimpleElectricalDeviceBlock<RectifierDevi
 
     private static final Map<Integer, Vec3> NODES = Map.of(
             L1, rail(5, true), L2, rail(8, true), L3, rail(11, true),
-            DC_NEGATIVE, rail(11, false), NEUTRAL, rail(8, false), DC_POSITIVE, rail(5, false),
-            DATA, new Vec3(1.0 / 16, 9.0 / 16, 13.0 / 16));
+            DC_NEGATIVE, rail(11, false), DC_POSITIVE, rail(5, false));
 
     public CeeRectifierBlock(Properties properties) {
         super(properties);
@@ -164,7 +163,6 @@ public class CeeRectifierBlock extends SimpleElectricalDeviceBlock<RectifierDevi
         return Component.translatable(switch (id) {
             case DC_POSITIVE -> "node.electrosynchronics.dc_positive";
             case DC_NEGATIVE -> "node.electrosynchronics.dc_negative";
-            case DATA -> "node.electrosynchronics.data";
             case L1 -> "node.electrosynchronics.l1";
             case L2 -> "node.electrosynchronics.l2";
             case L3 -> "node.electrosynchronics.l3";
