@@ -87,6 +87,12 @@ public class SmartThreePhaseAlternatorBrushesBlockEntity extends KineticBlockEnt
     public boolean syncing;
     public boolean tripped;
     public String tripReason = "";
+    /** ces.setClock / ces.setVoltage state, synced from the device. */
+    public boolean clockLocked;
+    public double clockAngle;
+    public double clockFreq;
+    public long clockTime;
+    public double voltageSet = Double.NaN;
 
     public SmartThreePhaseAlternatorBrushesBlockEntity(BlockEntityType<?> typeIn, BlockPos pos, BlockState state) {
         super(typeIn, pos, state);
@@ -190,6 +196,19 @@ public class SmartThreePhaseAlternatorBrushesBlockEntity extends KineticBlockEnt
                     .translate("gui.goggles.syncing")
                     .style(ChatFormatting.AQUA)
                     .forGoggles(tooltip, 1);
+        if (clockLocked)
+            Lang.builder(ElectroSynchronics.MOD_ID)
+                    .translate("gui.goggles.clock")
+                    .style(ChatFormatting.GRAY)
+                    .add(Component.literal(String.format(java.util.Locale.ROOT, "%.2f\u00b0 @ tick %d, %.3f Hz",
+                            clockAngle, clockTime, clockFreq)).withStyle(ChatFormatting.LIGHT_PURPLE))
+                    .forGoggles(tooltip, 1);
+        if (!Double.isNaN(voltageSet))
+            Lang.builder(ElectroSynchronics.MOD_ID)
+                    .translate("gui.goggles.voltage_set")
+                    .style(ChatFormatting.GRAY)
+                    .add(CEELang.formatVoltage((float) voltageSet).style(ChatFormatting.LIGHT_PURPLE))
+                    .forGoggles(tooltip, 1);
 
         for (int i = 0; i < 3; i++) {
             Lang.builder(ElectroSynchronics.MOD_ID)
@@ -237,6 +256,14 @@ public class SmartThreePhaseAlternatorBrushesBlockEntity extends KineticBlockEnt
             tag.putBoolean("Syncing", syncing);
             tag.putBoolean("Tripped", tripped);
             tag.putString("TripReason", tripReason);
+            if (clockLocked) {
+                tag.putBoolean("Clock", true);
+                tag.putDouble("ClockAngle", clockAngle);
+                tag.putDouble("ClockFreq", clockFreq);
+                tag.putLong("ClockTime", clockTime);
+            }
+            if (!Double.isNaN(voltageSet))
+                tag.putDouble("VoltageSet", voltageSet);
         }
     }
 
@@ -254,6 +281,11 @@ public class SmartThreePhaseAlternatorBrushesBlockEntity extends KineticBlockEnt
             syncing = tag.getBoolean("Syncing");
             tripped = tag.getBoolean("Tripped");
             tripReason = tag.getString("TripReason");
+            clockLocked = tag.getBoolean("Clock");
+            clockAngle = tag.getDouble("ClockAngle");
+            clockFreq = tag.getDouble("ClockFreq");
+            clockTime = tag.getLong("ClockTime");
+            voltageSet = tag.contains("VoltageSet") ? tag.getDouble("VoltageSet") : Double.NaN;
         }
     }
 }

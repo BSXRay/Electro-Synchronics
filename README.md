@@ -60,6 +60,12 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
 | `ces.setTripCurrent(pin, id, amps [, delay])` | `true` | Overcurrent trip per phase in A RMS (`0` = off). Trips after `delay` s above the level (default 1, `0` = instant) |
 | `ces.isTripped(pin, id)` | `bool, reason` | Latched trip state |
 | `ces.resetTrip(pin, id)` | `true` | Clear a trip (the breaker stays open) |
+| `ces.getGridAngle(pin, id)` | `angle, hz, tick` or `nil` | Grid L1 angle (deg) measured at the start of game tick `tick`, and the grid frequency |
+| `ces.setClock(pin, id, angle, hz [, tick])` | `true` | Fix the rotor to a clock: EMF L1 angle = `angle + 360 * hz * (t - tick) / 20` at game tick `t` (`tick` defaults to now). No own rotor dynamics, turns sync off. Generators with the same clock never drift apart |
+| `ces.releaseClock(pin, id)` | `true` | Rotor runs free again (CEE physics / sync) |
+| `ces.getClock(pin, id)` | `angle, hz, tick` or `nil` | The clock, `nil` when not locked |
+| `ces.getTime()` | `tick` | Current game tick (time base of the clock) |
+| `ces.setVoltage(pin, id, volts)` | `true` | EMF in V RMS L-N instead of CEE's value from the rotor stress. `nil` = CEE again. Power stays limited by the stress |
 
 **Status table** (`getStatus` / `getAll`):
 
@@ -73,10 +79,26 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
   tripped = false, tripReason = "", tripCurrent = 60, tripDelay = 1.0,
   openReason = "drive lost",                    -- why the mod opened the breaker by itself last time
   energy = 85.0, capacity = 4096,               -- CEE winding energy buffer in % (near 0 = overloaded), stress per tick
+  emf = 230.0, clock = true, voltageSet = 230,  -- EMF V RMS, clock locked, ces.setVoltage value (nil = CEE)
+  gridAngle = 123.4, gridTime = 50000,          -- last ces.getGridAngle values (nil without grid)
 }
 ```
 
-### Example
+### Example: one clock for the whole grid
+
+```lua
+local PIN = 2
+ces.setBreaker(PIN, "A", true)                       -- A starts the grid
+sleep(1)
+local angle, hz, tick = ces.getGridAngle(PIN, "A")   -- read the grid once
+for _, id in ipairs({ "A", "B", "C" }) do
+  ces.setClock(PIN, id, angle, hz, tick)             -- same clock everywhere, no drift possible
+end
+ces.setBreaker(PIN, "B", true)
+ces.setBreaker(PIN, "C", true)
+```
+
+### Example: PLL sync
 
 ```lua
 local PIN = 2
@@ -90,8 +112,10 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
 
 - **`grid.lua`** is a grid manager. Set the pin, the generator IDs, the black-start generator (`START_MASTER`), and the trip current and delay at the top. It then:
   - black-starts a dead grid with `START_MASTER`
+  - with `CLOCK = true` (default) it reads the grid angle once, caches it as a clock and puts every online generator on it (label **LOCKED**). With `CLOCK = false` it uses the PLL sync and one free **MASTER**
+  - `VOLTAGE` sets the same EMF on every generator (`nil` = CEE value)
   - never syncs anything by itself: click a box (or press `O` for all) to sync and connect a generator, click again to take it off
-  - keeps one **MASTER**, and if the master drops out, the next online generator takes over
+  - in PLL mode it keeps one **MASTER**; if the master drops out, the next online generator takes over
   - shows one info box per generator, with any number of generators across pages
   - press `R` to reset trips
 - **`cestest.lua`** shows every value of one alternator. `B` toggles the breaker, `S` toggles sync.

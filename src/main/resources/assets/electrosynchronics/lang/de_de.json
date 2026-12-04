@@ -46,5 +46,7 @@
   "electrosynchronics.gui.goggles.breaker_closed": "Schalter: ZU (Netz verbunden)",
   "electrosynchronics.gui.goggles.breaker_open": "Schalter: OFFEN (Netz-Pins spannungsfrei)",
   "electrosynchronics.gui.goggles.syncing": "Sync: aktiv",
-  "electrosynchronics.gui.goggles.breaker_tripped": "Schalter: AUSGELÖST "
+  "electrosynchronics.gui.goggles.breaker_tripped": "Schalter: AUSGELÖST ",
+  "electrosynchronics.gui.goggles.clock": "Takt: ",
+  "electrosynchronics.gui.goggles.voltage_set": "Spannung gesetzt: "
 }

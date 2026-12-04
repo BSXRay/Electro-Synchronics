@@ -2,9 +2,11 @@
 -- Wire: computer pin --(peripheral cable)--> DATA pin, alternators may be daisy chained.
 -- Nothing syncs by itself: only a click (or O) starts sync + connect for a generator.
 -- Click a box: standby <-> online (online = sync + breaker). Click a TRIP box: reset.
--- Sync is the mod's PLL: a synced generator binds its rotor to the grid's phase and frequency.
--- One online generator runs free as MASTER (sets the frequency), the others follow it.
--- Needs the Electro Synchronics build with ces.getAll / setTripCurrent / resetTrip.
+-- CLOCK = true (default): after the black start the grid angle is read ONCE and cached as a
+--   clock (angle, Hz, game tick). Every online generator gets that same clock with ces.setClock,
+--   so all rotors are fixed to it and can never drift apart. Label LOCKED.
+-- CLOCK = false: the mod's PLL (ces.sync); one generator runs free as MASTER, the others follow.
+-- Needs the Electro Synchronics build with ces.getAll / setClock / setVoltage.
 -- Keys: R = reset all trips, Left/Right = page, Q = quit (breakers stay as they are)
 
 ------------------------------------------------------------------ settings
@@ -19,6 +21,9 @@ local SYNC_TIMEOUT = 30                     -- s, then a "still syncing" note (i
 local DEAD_GRID    = 10                     -- V, below this the grid counts as dead
 local EXTERNAL_GRID = false                 -- true: normal CEE generators also feed this grid
                                             --   (then no smart generator has to be the master)
+local CLOCK        = true                   -- fix all generators to one cached clock (see top)
+local CLOCK_FREQ   = nil                    -- Hz for the clock, nil = the measured grid frequency
+local VOLTAGE      = nil                    -- V RMS L-N EMF for every generator, nil = CEE (rotor stress)
 ------------------------------------------------------------------
 
 if type(ces) ~= "table" then
@@ -66,9 +71,9 @@ end
 
 local function fmtW(w)
   w = math.abs(w or 0)   -- shown without sign
-  if math.abs(w) >= 1e6 then return ("%.2f MW"):format(w / 1e6) end
-  if math.abs(w) >= 1e3 then return ("%.1f kW"):format(w / 1e3) end
-  return ("%d W"):format(math.floor(w + 0.5))
+  if math.abs(w) >= 1e6 then return ("%.2fMW"):format(w / 1e6) end
+  if math.abs(w) >= 1e3 then return ("%.1fkW"):format(w / 1e3) end
+  return ("%dW"):format(math.floor(w + 0.5))
 end
 
 ------------------------------------------------------------------ control (poller side)
@@ -76,6 +81,17 @@ end
 -- other calls happen only when something must change. Overcurrent trips are done by the mod
 -- itself (same tick, latched), the script only shows and resets them.
 local blackStarted = false
+local clock = nil   -- cached grid clock { angle, freq, time } (CLOCK mode)
+
+-- read the clock from a generator on the live grid (once), lock that generator to it as well
+local function takeClock(g)
+  local a, f, t = ces.getGridAngle(PIN, g.id)
+  if not a then return false end
+  clock = { a, CLOCK_FREQ or f, t }
+  ces.setClock(PIN, g.id, clock[1], clock[2], clock[3])
+  message = ("clock %.2fHz cached, %s locked"):format(clock[2], g.id)
+  return true
+end
 
 local function connect(g)
   if g.f < 1 then
@@ -95,6 +111,8 @@ local function connect(g)
     end
     blackStarted = true
     if g.sync then ces.cancelSync(PIN, g.id) end
+    if g.clock then ces.releaseClock(PIN, g.id) end
+    clock = nil   -- new grid, new clock (taken once it is live)
     ces.setBreaker(PIN, g.id, true)
     g.status = "ONLINE"
     message = g.id .. " black start"
@@ -106,10 +124,17 @@ local function connect(g)
     message = g.id .. ": grid already live, click to sync"
     return
   end
-  if not g.sync then ces.sync(PIN, g.id) end   -- the mod holds the offset at 0 from here on
+  if CLOCK and clock then
+    if not g.clock then ces.setClock(PIN, g.id, clock[1], clock[2], clock[3]) end
+  elseif not g.sync then
+    ces.sync(PIN, g.id)   -- the mod holds the offset at 0 from here on
+  end
   if not g.syncStart then g.syncStart, g.good = os.clock(), 0 end
   g.status = "SYNC"
-  if g.off and math.abs(g.off) <= SYNC_TOL then
+  -- clocked: the EMF sits exactly on the other generators' EMF, the offset vs the grid voltage
+  -- is only their load angle, so a wider window is safe
+  local tol = (CLOCK and g.clock) and math.max(SYNC_TOL, 10) or SYNC_TOL
+  if g.off and math.abs(g.off) <= tol then
     g.good = g.good + 1
     g.why = ("sync ok %d/%d"):format(math.min(g.good, SYNC_GOOD), SYNC_GOOD)
   else
@@ -118,7 +143,7 @@ local function connect(g)
     g.why = os.clock() - g.syncStart > 3 and "no lock: Hz/seq" or "locking..."
   end
   if g.good >= SYNC_GOOD then
-    ces.setBreaker(PIN, g.id, true)   -- sync stays on: load sharing
+    ces.setBreaker(PIN, g.id, true)   -- sync / clock stays on
     g.status, g.syncStart = "ONLINE", nil
     message = g.id .. " synced and online"
   elseif os.clock() - g.syncStart > SYNC_TIMEOUT then
@@ -151,9 +176,12 @@ local function control(g)
   elseif not g.want then
     if g.breaker then ces.setBreaker(PIN, g.id, false) end
     if g.sync then ces.cancelSync(PIN, g.id) end   -- standby never syncs
+    if g.clock then ces.releaseClock(PIN, g.id) end
     g.status, g.syncStart, g.why = "STANDBY", nil, "click = sync+on"
   elseif g.breaker then
     g.status, g.syncStart, g.why = "ONLINE", nil, nil
+    -- CLOCK: the first online generator on a live grid gives the clock (once)
+    if CLOCK and not clock and (g.G[1] or 0) >= DEAD_GRID then takeClock(g) end
   else
     connect(g)   -- also reconnects after the mod opened the breaker (stall)
   end
@@ -173,6 +201,10 @@ local function read(g, s)
   g.tripped, g.tripInfo = s.tripped, s.tripReason
   g.openReason = s.openReason
   g.E = s.energy
+  g.clock = s.clock
+  if (VOLTAGE and s.voltageSet ~= VOLTAGE) or (not VOLTAGE and s.voltageSet) then
+    ces.setVoltage(PIN, g.id, VOLTAGE)
+  end
   if s.tripCurrent ~= MAX_CURRENT or s.tripDelay ~= TRIP_DELAY then
     ces.setTripCurrent(PIN, g.id, MAX_CURRENT, TRIP_DELAY)
   end
@@ -182,7 +214,7 @@ end
 -- none left (master tripped / stopped) -> the first synced online generator becomes master
 -- (sync is only switched OFF here, never on). Two masters only get a warning.
 local function keepOneMaster()
-  if EXTERNAL_GRID then return end
+  if EXTERNAL_GRID or CLOCK then return end
   local masters, followers = {}, {}
   for _, g in ipairs(gens) do
     if g.status == "ONLINE" and g.breaker then
@@ -203,6 +235,7 @@ local function poller()
     pcall(ces.setTripCurrent, PIN, g.id, MAX_CURRENT, TRIP_DELAY)
     pcall(ces.cancelSync, PIN, g.id)
     pcall(ces.setBreaker, PIN, g.id, false)
+    pcall(ces.releaseClock, PIN, g.id)
   end
   while true do
     blackStarted = false
@@ -225,7 +258,7 @@ end
 
 ------------------------------------------------------------------ drawing (UI side, no ces calls)
 local STATUS_COL = {
-  ONLINE = colours.green, STANDBY = colours.grey, SYNC = colours.orange,
+  ONLINE = colours.green, LOCKED = colours.green, STANDBY = colours.grey, SYNC = colours.orange,
   WAIT = colours.orange, STOPPED = colours.brown, TRIP = colours.red, ERROR = colours.red,
   MISSING = colours.black, INIT = colours.grey,
 }
@@ -270,7 +303,8 @@ local function drawBox(g, x, y)
   for r = 0, BOX_H - 2 do put(x, y + r, (" "):rep(w), colours.black, bg) end
 
   local sc = STATUS_COL[g.status] or colours.grey
-  local label = (g.status == "ONLINE" and not g.sync) and "MASTER" or g.status
+  local label = g.status
+  if g.status == "ONLINE" then label = g.clock and "LOCKED" or (not g.sync and "MASTER") or "ONLINE" end
   put(x, y, pad(" " .. g.id, w - 8) .. rpad(label .. " ", 8), colours.white, sc)
 
   for p = 1, 3 do
@@ -283,7 +317,7 @@ local function drawBox(g, x, y)
   -- red = this generator takes power FROM the grid (pushed into it by the others)
   local back = (g.P or 0) < -100
   put(x, y + 4, " P ", colours.black, bg)
-  put(x + 3, y + 4, rpad(fmtW(g.P), w - 8), back and colours.red or colours.black, bg)
+  put(x + 3, y + 4, rpad(fmtW(g.P), w - 9), back and colours.red or colours.black, bg)
   -- CEE energy buffer of the windings: near 0 % = generator overloaded (shares get erratic)
   if g.E then
     local ec = g.E < 20 and colours.red or g.E < 60 and colours.orange or colours.green

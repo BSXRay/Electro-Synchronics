@@ -187,6 +187,75 @@ public class CesApi implements ILuaAPI {
         return true;
     }
 
+    /**
+     * ces.getGridAngle(pin, id) -> angle, freq, time : grid L1 angle (deg, 0..360) measured on this
+     * alternator's grid pins at the start of game tick time, and the grid frequency (Hz).
+     * nil without grid voltage. Feed it straight into ces.setClock.
+     */
+    @LuaFunction(mainThread = true)
+    public final Object[] getGridAngle(int pin, String id) throws LuaException {
+        SmartThreePhaseAlternatorBrushesDevice d = device(pin, id);
+        if (Double.isNaN(d.gridAngleL1))
+            return null;
+        return new Object[]{d.gridAngleL1, d.gridFreq, (double) d.gridTime};
+    }
+
+    /**
+     * ces.setClock(pin, id, angle, freq [, time]) : fix the rotor to a clock. EMF L1 angle =
+     * angle + 360 * freq * (t - time) / 20 at game tick t (time defaults to now). The own rotor
+     * dynamics are off; generators with the same clock never drift apart. Turns ces.sync off.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setClock(int pin, String id, double angle, double freq, Optional<Double> time) throws LuaException {
+        if (!Double.isFinite(angle))
+            throw new LuaException("ces: angle must be a number");
+        if (!Double.isFinite(freq) || freq < 0.1 || freq > 1000)
+            throw new LuaException("ces: freq must be 0.1..1000 Hz");
+        SmartThreePhaseAlternatorBrushesBlockEntity be = byId(pin, id);
+        long now = be.getLevel() != null ? be.getLevel().getGameTime() : 0;
+        double t = time.orElse((double) now);
+        if (!Double.isFinite(t))
+            throw new LuaException("ces: time must be a game tick");
+        device(pin, id).generator().setClock(((angle % 360) + 360) % 360, freq, Math.round(t));
+        saved(pin, id);
+        return true;
+    }
+
+    /** ces.releaseClock(pin, id) : rotor runs free again (CEE physics, or ces.sync). */
+    @LuaFunction(mainThread = true)
+    public final boolean releaseClock(int pin, String id) throws LuaException {
+        device(pin, id).generator().clockLocked = false;
+        saved(pin, id);
+        return true;
+    }
+
+    /** ces.getClock(pin, id) -> angle, freq, time or nil when not locked. */
+    @LuaFunction(mainThread = true)
+    public final Object[] getClock(int pin, String id) throws LuaException {
+        SmartThreePhaseAlternatorBrushesDevice d = device(pin, id).generator();
+        return d.clockLocked ? new Object[]{d.clockAngle, d.clockFreq, (double) d.clockTime} : null;
+    }
+
+    /** ces.getTime() -> current game tick (the time base of the clock functions). */
+    @LuaFunction(mainThread = true)
+    public final double getTime() throws LuaException {
+        return host().getLevel() == null ? 0 : host().getLevel().getGameTime();
+    }
+
+    /**
+     * ces.setVoltage(pin, id, volts) : EMF in V RMS L-N instead of CEE's value from the rotor
+     * stress. nil = back to CEE. Power stays limited by the stress (energy buffer).
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setVoltage(int pin, String id, Optional<Double> volts) throws LuaException {
+        double v = volts.orElse(Double.NaN);
+        if (volts.isPresent() && (!Double.isFinite(v) || v < 0 || v > 1e6))
+            throw new LuaException("ces: voltage must be 0..1000000 V");
+        device(pin, id).generator().voltageSet = v;
+        saved(pin, id);
+        return true;
+    }
+
     /** ces.getStatus(pin, id) -> table with every value of one alternator (one call, one tick). */
     @LuaFunction(mainThread = true)
     public final Map<String, Object> getStatus(int pin, String id) throws LuaException {
@@ -233,6 +302,14 @@ public class CesApi implements ILuaAPI {
         SmartThreePhaseAlternatorBrushesDevice gen = d.generator();
         t.put("energy", gen.energyPercent());
         t.put("capacity", (double) Math.abs(gen.stress));
+        t.put("emf", gen.emfPeak() / Math.sqrt(2));
+        t.put("clock", gen.clockLocked);
+        if (!Double.isNaN(gen.voltageSet))
+            t.put("voltageSet", gen.voltageSet);
+        if (!Double.isNaN(d.gridAngleL1)) {
+            t.put("gridAngle", d.gridAngleL1);
+            t.put("gridTime", (double) d.gridTime);
+        }
         return t;
     }
 

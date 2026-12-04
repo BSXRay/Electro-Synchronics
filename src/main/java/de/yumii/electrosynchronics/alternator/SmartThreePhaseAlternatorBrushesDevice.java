@@ -117,6 +117,36 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
     private double tickStartAngle;
     private double tickOmega;
     private boolean tickReversed;
+    /** game time of the tick being simulated (set in preTick, used by measure). */
+    private long tickTime;
+
+    // ---- ces.setClock: rotor angle fixed to a clock ---------------------------------------
+    // No own rotor dynamics at all: EMF L1 angle = clockAngle + 360 * clockFreq * (t - clockTime) / 20,
+    // with t = game time. Every generator given the same clock runs in perfect lockstep, no
+    // matter when the Lua call arrives. ces.releaseClock hands the rotor back to CEE.
+    public boolean clockLocked;
+    public double clockAngle;
+    public double clockFreq;
+    public long clockTime;
+    /** ces.setVoltage: EMF in V RMS L-N instead of CEE's value from the rotor stress, NaN = CEE. */
+    public double voltageSet = Double.NaN;
+    // Last measured grid L1 angle (deg, at micro tick 0 of tick gridTime) and frequency, for ces.getGridAngle
+    public double gridAngleL1 = Double.NaN;
+    public double gridFreq;
+    public long gridTime;
+
+    public void setClock(double angle, double freq, long time) {
+        this.clockAngle = angle;
+        this.clockFreq = freq;
+        this.clockTime = time;
+        this.clockLocked = true;
+        this.syncEnabled = false; // the clock is the sync
+    }
+
+    /** EMF amplitude (peak) used for the windings. */
+    public double emfPeak() {
+        return Double.isNaN(voltageSet) ? this.voltage : voltageSet * Math.sqrt(2);
+    }
 
     public SmartThreePhaseAlternatorBrushesDevice(Level level, BlockPos pos, DevicesSavedData deviceSD, SimulatedDeviceType<?> type) {
         super(level, pos, deviceSD, type);
@@ -130,9 +160,10 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         SmartThreePhaseAlternatorBrushesDevice device = this.otherBrush == null ? null :
                 deviceSD.getDevice(this.otherBrush, SmartThreePhaseAlternatorBrushesDevice.class);
         ElectricalProperties wire = ElectricalProperties.resistor(0.05);
-        this.phaseA.targetVoltage = this.voltage;
-        this.phaseB.targetVoltage = this.voltage;
-        this.phaseC.targetVoltage = this.voltage;
+        double emf = emfPeak();
+        this.phaseA.targetVoltage = emf;
+        this.phaseB.targetVoltage = emf;
+        this.phaseC.targetVoltage = emf;
 
         this.workCounter.set(0);
         this.phaseA.resistance = this.phaseB.resistance = this.phaseC.resistance = 1;
@@ -147,8 +178,22 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         this.virtualRotor.stress = this.stress;
         this.generating = device == null || this.otherBrush.compareTo(pos) > 0;
         if (this.generating) {
-            // ces.sync: bind the own rotor to the grid measured last tick (phase + frequency)
-            if (!Double.isNaN(this.pendingOmega)) {
+            this.tickTime = level.getGameTime();
+            int microTicks = Math.max(1, bridges.microTicks());
+            double l1Offset = reversed ? 240 : 0;
+            if (this.clockLocked) {
+                // ces.setClock: angle straight from the clock, CEE's swing has no say
+                double omega = 360.0 * this.clockFreq / 20.0 / microTicks;
+                double nominal = 360 * (this.virtualRotor.rpm / VirtualRotor.hertzPerRPM()) / 20 / microTicks;
+                double at = this.clockAngle + 360.0 * this.clockFreq * ((this.tickTime - this.clockTime) / 20.0);
+                // advance() runs before the first sample, so start one step back
+                this.virtualRotor.angle = (((at - l1Offset - omega) % 360) + 360) % 360;
+                this.virtualRotor.actualOmega = omega;
+                this.virtualRotor.angleError = (omega - nominal) * microTicks; // smooth hand-back on release
+                this.pendingOmega = Double.NaN;
+                this.pendingSyncCorrection = 0;
+            } else if (!Double.isNaN(this.pendingOmega)) {
+                // ces.sync: bind the own rotor to the grid measured last tick (phase + frequency)
                 int micro = Math.max(1, bridges.microTicks());
                 double nominal = 360 * (this.virtualRotor.rpm / VirtualRotor.hertzPerRPM()) / 20 / micro;
                 this.virtualRotor.actualOmega = this.pendingOmega;
@@ -231,6 +276,18 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
                     this.be.syncing = syncEnabled;
                     this.be.tripped = tripped;
                     this.be.tripReason = tripReason;
+                    dirty = true;
+                }
+                SmartThreePhaseAlternatorBrushesDevice gen = generator();
+                boolean vsChanged = Double.isNaN(gen.voltageSet) != Double.isNaN(this.be.voltageSet)
+                        || (!Double.isNaN(gen.voltageSet) && gen.voltageSet != this.be.voltageSet);
+                if (this.be.clockLocked != gen.clockLocked || this.be.clockAngle != gen.clockAngle
+                        || this.be.clockFreq != gen.clockFreq || this.be.clockTime != gen.clockTime || vsChanged) {
+                    this.be.clockLocked = gen.clockLocked;
+                    this.be.clockAngle = gen.clockAngle;
+                    this.be.clockFreq = gen.clockFreq;
+                    this.be.clockTime = gen.clockTime;
+                    this.be.voltageSet = gen.voltageSet;
                     dirty = true;
                 }
                 if (dirty)
@@ -323,8 +380,14 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         // exact even at 8 micro ticks. Phase offset = EMF L1 (rotor angle) minus grid L1.
         phaseOffset = Double.NaN;
         GridAngle ga = gridVoltage[0] > 1 && gen.tickOmega != 0 ? gridAngle(gen, grid) : null;
-        if (ga != null)
+        if (ga != null) {
             phaseOffset = ga.meanOffset;
+            gridAngleL1 = ga.firstPhi;
+            gridFreq = ga.omega * micro * 20.0 / 360.0;
+            gridTime = gen.tickTime;
+        } else {
+            gridAngleL1 = Double.NaN;
+        }
 
         // Protection must see the tick before sync hides anything
         if (breakerInCircuit && breakerClosed && !tripped && tripCurrent > 0) {
@@ -346,7 +409,7 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         // ces.sync PLL: next tick the rotor starts exactly on the grid angle and runs at the grid
         // speed, so EMF and grid stay together inside the tick too. Only grids with the same
         // phase sequence and within LOCK_BAND of the own speed are locked onto.
-        if (syncEnabled && ga != null && ga.omega > 0
+        if (syncEnabled && !gen.clockLocked && ga != null && ga.omega > 0
                 && Math.abs(ga.omega - gen.tickOmega) <= LOCK_BAND * Math.abs(gen.tickOmega)) {
             gen.pendingOmega = ga.omega;
             gen.pendingSyncCorrection = ga.endOffset;
@@ -355,7 +418,7 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
     }
 
     /** Grid L1: speed (deg per micro tick, &gt;0 = same sequence as this generator), offsets vs the EMF. */
-    private record GridAngle(double omega, double endOffset, double meanOffset) {}
+    private record GridAngle(double omega, double endOffset, double meanOffset, double firstPhi) {}
 
     private static GridAngle gridAngle(SmartThreePhaseAlternatorBrushesDevice gen, double[][] grid) {
         int len = Math.min(grid[0].length, Math.min(grid[1].length, grid[2].length));
@@ -382,7 +445,7 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
             sumOffset += Math.toRadians(lastOffset);
         }
         double omega = (unwrapped - first) / (len - 1);
-        return new GridAngle(omega, lastOffset, wrap(Math.toDegrees(sumOffset / len)));
+        return new GridAngle(omega, lastOffset, wrap(Math.toDegrees(sumOffset / len)), (first % 360 + 360) % 360);
     }
 
     private static double wrap(double deg) {
@@ -407,6 +470,11 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
             this.tripDelay = tag.getDouble("TripDelay");
         this.tripped = tag.getBoolean("Tripped");
         this.tripReason = tag.getString("TripReason");
+        this.clockLocked = tag.getBoolean("Clock");
+        this.clockAngle = tag.getDouble("ClockAngle");
+        this.clockFreq = tag.getDouble("ClockFreq");
+        this.clockTime = tag.getLong("ClockTime");
+        this.voltageSet = tag.contains("VoltageSet") ? tag.getDouble("VoltageSet") : Double.NaN;
     }
 
     @Override
@@ -434,6 +502,14 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
             tag.putBoolean("Tripped", true);
             tag.putString("TripReason", this.tripReason);
         }
+        if (this.clockLocked) {
+            tag.putBoolean("Clock", true);
+            tag.putDouble("ClockAngle", this.clockAngle);
+            tag.putDouble("ClockFreq", this.clockFreq);
+            tag.putLong("ClockTime", this.clockTime);
+        }
+        if (!Double.isNaN(this.voltageSet))
+            tag.putDouble("VoltageSet", this.voltageSet);
     }
 
     public static class PhaseWindingProperties extends MicroTickingElectricalProperties {
