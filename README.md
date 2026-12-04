@@ -1,0 +1,117 @@
+# Electro Synchronics
+
+A NeoForge mod for Minecraft 1.21.1 that adds grid-control hardware to
+Create: Electro Energetics (CEE):
+a **smart three-phase alternator** with a breaker, grid sync and protection, two **rectifiers**,
+and a **Lua API (`ces`)** for the CEE Electric Computer, so you can run a whole power plant from a script.
+
+## Features
+
+### Smart Three Phase Alternator Brushes
+Works like CEE's three-phase alternator brushes (same rotors, same generator physics), plus:
+
+- **Grid side behind a breaker.** L1/L2/L3 are the grid side. By default the breaker is open and the pins are dead.
+- **DATA pin.** A fifth pin behind neutral. Connect it to a computer pin with a peripheral (data) cable. Alternators can be **daisy-chained** DATA to DATA, and indicator bulbs on the cable blink on every call.
+- **ID with a name tag.** Right-click with a renamed name tag to give the alternator an ID. The tag is not used up, and the ID shows in the goggles.
+- **Sync (PLL).** Once sync is on, the alternator measures the grid's phase **and** frequency from all three phases every micro tick, and binds its own rotor to them. The grid itself is only measured, never changed, so this works on any CEE grid, vanilla generators included. After closing the breaker, load sharing and fault currents are plain CEE physics.
+  - Only parallel generators with the same voltage. As in vanilla CEE, unequal voltages cause circulating current.
+  - At 8 micro ticks the lock works up to about 80 Hz.
+- **Protection** (all inside the mod, independent of any script):
+  - **Overcurrent trip** with a delay, so the inrush of a new load does not trip. The trip is latched until it is reset.
+  - **Loss of drive.** When the rotation is gone, the breaker opens before the dead winding can short the grid.
+  - **Low EMF / stopped / frequency collapse** also open the breaker automatically.
+
+### CEE Three Phase Rectifier / CEE Grid-Coupling Rectifier
+Three-phase AC (CEE) to DC. The grid-coupling version outputs DC on Power Grid terminals.
+The panel shows AC IN (line to line, switching to kV above 9999 V), DC OUT and load. Turn the front knob to set the output voltage.
+
+## Requirements
+
+| Mod | Version |
+|---|---|
+| NeoForge | 21.1.235+ |
+| Create | 6.0.10 |
+| Create: Electro Energetics | 1.2.0 |
+| Power Grid | needed for the grid-coupling rectifier |
+| CC: Tweaked + CC CEE addon (`computercraft_cee_addon`) | optional, for the `ces` Lua API |
+
+## `ces` Lua API
+
+The API is available on **CEE Electric Computers**. Every function takes the computer **pin** (1..9) where the data cable starts, and the alternator **ID**.
+Every call runs on the main thread and costs about one tick, so use `getAll` for polling.
+
+| Function | Returns | What it does |
+|---|---|---|
+| `ces.getID(pin)` | `id, ...` or `nil` | IDs of all smart alternators reachable on the pin (daisy chain included) |
+| `ces.getAll(pin)` | `{ [id] = status, ... }` | Status table of **every** alternator on the pin, in one call |
+| `ces.getStatus(pin, id)` | `status` | Status table of one alternator (see below) |
+| `ces.getCurrent(pin, id)` | `l1, l2, l3` | RMS current through the breaker, A |
+| `ces.getAlternatorVoltage(pin, id)` | `l1, l2, l3` | Generator side voltage L-N, V RMS |
+| `ces.getGridVoltage(pin, id)` | `l1, l2, l3` | Grid side (pins L1..L3) voltage L-N, V RMS |
+| `ces.getPower(pin, id)` | `total, p1, p2, p3` | Active power into the grid, W (signed) |
+| `ces.getFreq(pin, id)` | `hz` | Generator frequency |
+| `ces.getPhase(pin, id)` | `deg` | Rotor angle of L1, 0..360 |
+| `ces.getPhaseOffset(pin, id)` | `deg` or `nil` | Generator L1 vs grid L1, -180..180 (0 while sync is locked, `nil` without grid) |
+| `ces.sync(pin, id)` | `true` | Start sync: lock the rotor to the grid (stays on until cancelled) |
+| `ces.cancelSync(pin, id)` | `true` | Stop sync |
+| `ces.isSyncing(pin, id)` | `bool` | Is sync on? |
+| `ces.setBreaker(pin, id, closed)` | `bool` | Close (`true`) or open (`false`) the breaker. Returns `false` while tripped |
+| `ces.getBreaker(pin, id)` | `bool` | Is the breaker closed? |
+| `ces.setTripCurrent(pin, id, amps [, delay])` | `true` | Overcurrent trip per phase in A RMS (`0` = off). Trips after `delay` s above the level (default 1, `0` = instant) |
+| `ces.isTripped(pin, id)` | `bool, reason` | Latched trip state |
+| `ces.resetTrip(pin, id)` | `true` | Clear a trip (the breaker stays open) |
+
+**Status table** (`getStatus` / `getAll`):
+
+```lua
+{
+  id = "A",
+  current = {l1, l2, l3},  voltage = {l1, l2, l3},  grid = {l1, l2, l3},
+  power = 12345, phasePower = {p1, p2, p3},
+  freq = 40.0, phase = 123.4, offset = 0.0,     -- offset is nil without grid
+  breaker = true, sync = true,
+  tripped = false, tripReason = "", tripCurrent = 60, tripDelay = 1.0,
+  openReason = "drive lost",                    -- why the mod opened the breaker by itself last time
+}
+```
+
+### Example
+
+```lua
+local PIN = 2
+ces.setBreaker(PIN, "A", true)          -- A starts the grid
+ces.sync(PIN, "B")                       -- B locks onto it
+repeat sleep(0.5) until ces.getPhaseOffset(PIN, "B") == 0
+ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
+```
+
+## Lua scripts (`cc/`)
+
+- **`grid.lua`** is a grid manager. Set the pin, the generator IDs, the black-start generator (`START_MASTER`), and the trip current and delay at the top. It then:
+  - black-starts a dead grid with `START_MASTER`
+  - never syncs anything by itself: click a box (or press `O` for all) to sync and connect a generator, click again to take it off
+  - keeps one **MASTER**, and if the master drops out, the next online generator takes over
+  - shows one info box per generator, with any number of generators across pages
+  - press `R` to reset trips
+- **`cestest.lua`** shows every value of one alternator. `B` toggles the breaker, `S` toggles sync.
+- **`synctest.lua`** is a minimal example: A on the grid, B synced and connected.
+
+## Building
+
+1. JDK 21.
+2. Put the CC CEE addon jar (`computercraft_cee_addon-*.jar`) into `libs/`. It is not on any maven and is not redistributed here. CC: Tweaked is pulled from Modrinth.
+3. `./gradlew build` (Windows: `gradlew.bat build`). The jar ends up in `build/libs/`.
+
+## License
+
+[MIT](LICENSE) © Yumii.
+
+Third-party code:
+- The alternator backend (`VirtualRotor`, the winding / generator logic) is ported from
+  [Create: Electro Energetics](https://github.com/george8188625/Create-Electro-Energetics) by George VI. MIT License, Copyright (c) 2025 George VI. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- The NeoForge MDK template files are under their own MIT license, see [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt).
+
+## AI disclosure
+
+This mod was written with the help of AI (Claude by Anthropic): code, Lua scripts and this README.
+Design decisions and all in-game testing were done by me.

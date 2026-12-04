@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,powered=false": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body"
+    },
+    "facing=north,powered=true": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body"
+    },
+    "facing=east,powered=false": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 90
+    },
+    "facing=east,powered=true": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 90
+    },
+    "facing=south,powered=false": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 180
+    },
+    "facing=south,powered=true": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 180
+    },
+    "facing=west,powered=false": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 270
+    },
+    "facing=west,powered=true": {
+      "model": "electrosynchronics:block/cee_coupling_rectifier/body",
+      "y": 270
+    }
+  }
+}

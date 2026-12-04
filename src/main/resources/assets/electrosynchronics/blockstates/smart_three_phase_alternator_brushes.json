@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "facing=down": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block", "x": 180 },
+    "facing=east": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block", "x": 90, "y": 90 },
+    "facing=north": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block", "x": 90 },
+    "facing=south": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block", "x": 90, "y": 180 },
+    "facing=up": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block" },
+    "facing=west": { "model": "electrosynchronics:block/smart_three_phase_alternator_brushes/block", "x": 90, "y": 270 }
+  }
+}
