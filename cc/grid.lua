@@ -128,6 +128,17 @@ local function connect(g)
     message = g.id .. ": grid already live, click to sync"
     return
   end
+  if CLOCK and not clock then
+    -- a smart generator on the grid is still settling before it gives the clock: wait for it
+    for _, o in ipairs(gens) do
+      if o ~= g and o.status == "ONLINE" then
+        g.status, g.why = "WAIT", "wait clock"
+        return
+      end
+    end
+    -- grid fed by others only (e.g. normal CEE generators): take the clock from this one
+    takeClock(g)
+  end
   if CLOCK and clock then
     if not g.clock then ces.setClock(PIN, g.id, clock[1], clock[2], clock[3]) end
   elseif not g.sync then
