@@ -76,6 +76,16 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
     public boolean tripped;
     public String tripReason = "";
 
+    // ---- Watchdog: breaker opens when the controlling computer goes silent ----------------
+    /** ces.setWatchdog: seconds without any ces call before the breaker opens, 0 = off. */
+    public double watchdogSeconds;
+    /** game time of the last ces call that touched this alternator. */
+    public long lastPing;
+
+    public void ping() {
+        this.lastPing = level.getGameTime();
+    }
+
     /** Latched trip: breaker open, sync off, setBreaker(true) refused until reset. */
     public void trip(String reason) {
         this.tripped = true;
@@ -222,6 +232,12 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         if (this.tripped)
             this.breakerClosed = false;
         autoTrip();
+        // Fail safe: computer off, script stopped or chunk unloaded -> nobody watches -> off the grid
+        if (this.breakerClosed && this.watchdogSeconds > 0
+                && level.getGameTime() - this.lastPing > Math.round(this.watchdogSeconds * 20)) {
+            this.breakerClosed = false;
+            this.openReason = "watchdog";
+        }
 
         // Breaker: generator side -> grid pins L1..L3 only when closed
         this.breakerInCircuit = this.breakerClosed;
@@ -475,6 +491,8 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         this.clockFreq = tag.getDouble("ClockFreq");
         this.clockTime = tag.getLong("ClockTime");
         this.voltageSet = tag.contains("VoltageSet") ? tag.getDouble("VoltageSet") : Double.NaN;
+        this.watchdogSeconds = tag.getDouble("Watchdog");
+        this.lastPing = tag.getLong("LastPing");
     }
 
     @Override
@@ -510,6 +528,10 @@ public class SmartThreePhaseAlternatorBrushesDevice extends SimpleElectricalDevi
         }
         if (!Double.isNaN(this.voltageSet))
             tag.putDouble("VoltageSet", this.voltageSet);
+        if (this.watchdogSeconds > 0) {
+            tag.putDouble("Watchdog", this.watchdogSeconds);
+            tag.putLong("LastPing", this.lastPing);
+        }
     }
 
     public static class PhaseWindingProperties extends MicroTickingElectricalProperties {

@@ -256,6 +256,21 @@ public class CesApi implements ILuaAPI {
         return true;
     }
 
+    /**
+     * ces.setWatchdog(pin, id, seconds) : fail safe. If no ces call reaches this alternator for
+     * that long (computer off, script stopped, chunk unloaded), the mod opens the breaker
+     * (openReason "watchdog"). 0 = off. Every ces call resets it.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setWatchdog(int pin, String id, double seconds) throws LuaException {
+        if (!Double.isFinite(seconds) || seconds < 0 || seconds > 600)
+            throw new LuaException("ces: watchdog must be 0..600 s");
+        SmartThreePhaseAlternatorBrushesDevice d = device(pin, id);
+        d.watchdogSeconds = seconds;
+        saved(pin, id);
+        return true;
+    }
+
     /** ces.getStatus(pin, id) -> table with every value of one alternator (one call, one tick). */
     @LuaFunction(mainThread = true)
     public final Map<String, Object> getStatus(int pin, String id) throws LuaException {
@@ -275,6 +290,7 @@ public class CesApi implements ILuaAPI {
             if (d == null)
                 continue;
             pulse(pin, be);
+            d.ping();
             all.put(id, status(id, d));
         }
         return all;
@@ -299,6 +315,7 @@ public class CesApi implements ILuaAPI {
         t.put("tripCurrent", d.tripCurrent);
         t.put("tripDelay", d.tripDelay);
         t.put("openReason", d.openReason);
+        t.put("watchdog", d.watchdogSeconds);
         SmartThreePhaseAlternatorBrushesDevice gen = d.generator();
         t.put("energy", gen.energyPercent());
         t.put("capacity", (double) Math.abs(gen.stress));
@@ -439,8 +456,10 @@ public class CesApi implements ILuaAPI {
         if (be.getLevel() instanceof ServerLevel level) {
             SmartThreePhaseAlternatorBrushesDevice d = DevicesSavedData.load(level)
                     .getDevice(be.getBlockPos(), SmartThreePhaseAlternatorBrushesDevice.class);
-            if (d != null)
+            if (d != null) {
+                d.ping(); // every ces call keeps the watchdog happy
                 return d;
+            }
         }
         throw new LuaException("ces: alternator '" + id + "' is not simulated yet");
     }

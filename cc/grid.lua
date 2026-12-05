@@ -7,7 +7,7 @@
 --   so all rotors are fixed to it and can never drift apart. Label LOCKED.
 -- CLOCK = false: the mod's PLL (ces.sync); one generator runs free as MASTER, the others follow.
 -- Needs the Electro Synchronics build with ces.getAll / setClock / setVoltage.
--- Keys: R = reset all trips, Left/Right = page, Q = quit (breakers stay as they are)
+-- Keys: R = reset all trips, Left/Right = page, Q = quit (watchdog takes the generators off after WATCHDOG s)
 
 ------------------------------------------------------------------ settings
 local PIN          = 2                      -- computer pin with the data cable
@@ -15,6 +15,8 @@ local GENERATORS   = { "A", "B", "C" }      -- alternator IDs (name tag), any nu
 local START_MASTER = nil                    -- nil: the first clicked generator black starts a dead grid and
                                             --   becomes MASTER (gives the clock); "A": only A may black start
 local MAX_CURRENT  = 60                     -- A per phase; the mod trips above this (0 = off)
+local WATCHDOG     = 5                      -- s: no script contact that long (PC off, script stopped)
+                                            --   -> the mod takes the generator off the grid (0 = off)
 local TRIP_DELAY   = 1.0                    -- s the current must stay above MAX_CURRENT (inrush ok)
 local SYNC_TOL     = 2                      -- deg, max |offset| before closing (0 = exact, works with sync)
 local SYNC_GOOD    = 3                      -- polls in a row inside SYNC_TOL
@@ -226,6 +228,7 @@ local function read(g, s)
   if (VOLTAGE and s.voltageSet ~= VOLTAGE) or (not VOLTAGE and s.voltageSet) then
     ces.setVoltage(PIN, g.id, VOLTAGE)
   end
+  if s.watchdog ~= nil and s.watchdog ~= WATCHDOG then ces.setWatchdog(PIN, g.id, WATCHDOG) end
   if s.tripCurrent ~= MAX_CURRENT or s.tripDelay ~= TRIP_DELAY then
     ces.setTripCurrent(PIN, g.id, MAX_CURRENT, TRIP_DELAY)
   end
@@ -254,6 +257,7 @@ local function poller()
   -- safe start: everything off the grid, trip level into every alternator
   for _, g in ipairs(gens) do
     pcall(ces.setTripCurrent, PIN, g.id, MAX_CURRENT, TRIP_DELAY)
+    pcall(ces.setWatchdog, PIN, g.id, WATCHDOG)
     pcall(ces.cancelSync, PIN, g.id)
     pcall(ces.setBreaker, PIN, g.id, false)
     pcall(ces.releaseClock, PIN, g.id)
@@ -449,4 +453,5 @@ native.setTextColour(colours.white)
 native.clear()
 native.setCursorPos(1, 1)
 if not ok and err ~= "Terminated" then printError(err) end
-print("grid.lua stopped, breakers unchanged")
+print(WATCHDOG > 0 and ("grid.lua stopped: generators go off the grid in " .. WATCHDOG .. " s (watchdog)")
+  or "grid.lua stopped, breakers unchanged")

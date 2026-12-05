@@ -21,6 +21,7 @@ Works like CEE's three-phase alternator brushes (same rotors, same generator phy
   - **Overcurrent trip** with a delay, so the inrush of a new load does not trip. The trip is latched until it is reset.
   - **Loss of drive.** When the rotation is gone, the breaker opens before the dead winding can short the grid.
   - **Low EMF / stopped / frequency collapse** also open the breaker automatically.
+  - **Watchdog** (`ces.setWatchdog`): when the computer goes silent, the breaker opens. No grid runs unmonitored.
 
 ### CEE Three Phase Rectifier / CEE Grid-Coupling Rectifier
 Three-phase AC (CEE) to DC. The grid-coupling version outputs DC on Power Grid terminals.
@@ -61,6 +62,7 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
 | `ces.setTripCurrent(pin, id, amps [, delay])` | `true` | Overcurrent trip per phase in A RMS (`0` = off). Trips after `delay` s above the level (default 1, `0` = instant) |
 | `ces.isTripped(pin, id)` | `bool, reason` | Latched trip state |
 | `ces.resetTrip(pin, id)` | `true` | Clear a trip (the breaker stays open) |
+| `ces.setWatchdog(pin, id, seconds)` | `true` | Fail safe: if no `ces` call reaches the alternator for that long (computer off, script stopped, chunk unloaded), the mod opens the breaker (`openReason = "watchdog"`). `0` = off. Every call resets it |
 | `ces.getGridAngle(pin, id)` | `angle, hz, tick` or `nil` | Grid L1 angle (deg) measured at the start of game tick `tick`, and the grid frequency |
 | `ces.setClock(pin, id, angle, hz [, tick])` | `true` | Fix the rotor to a clock: EMF L1 angle = `angle + 360 * hz * (t - tick) / 20` at game tick `t` (`tick` defaults to now). No own rotor dynamics, turns sync off. Generators with the same clock never drift apart |
 | `ces.releaseClock(pin, id)` | `true` | Rotor runs free again (CEE physics / sync) |
@@ -79,6 +81,7 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
   breaker = true, sync = true,
   tripped = false, tripReason = "", tripCurrent = 60, tripDelay = 1.0,
   openReason = "drive lost",                    -- why the mod opened the breaker by itself last time
+  watchdog = 5,                                 -- ces.setWatchdog seconds (0 = off)
   energy = 85.0, capacity = 4096,               -- CEE winding energy buffer in % (near 0 = overloaded), stress per tick
   emf = 230.0, clock = true, voltageSet = 230,  -- EMF V RMS, clock locked, ces.setVoltage value (nil = CEE)
   gridAngle = 123.4, gridTime = 50000,          -- last ces.getGridAngle values (nil without grid)
@@ -114,6 +117,7 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
 - **`grid.lua`** is a grid manager. Set the pin, the generator IDs, the black-start generator (`START_MASTER`), and the trip current and delay at the top. It then:
   - black-starts a dead grid with `START_MASTER`
   - with `CLOCK = true` (default) it reads the grid angle once, caches it as a clock and puts every online generator on it (label **LOCKED**). With `CLOCK = false` it uses the PLL sync and one free **MASTER**
+  - `WATCHDOG` (default 5 s): if the PC turns off or the script stops, every generator goes off the grid
   - `VOLTAGE` sets the same EMF on every generator (`nil` = CEE value)
   - never syncs anything by itself: click a box (or press `O` for all) to sync and connect a generator, click again to take it off
   - in PLL mode it keeps one **MASTER**; if the master drops out, the next online generator takes over
