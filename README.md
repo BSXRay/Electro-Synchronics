@@ -1,4 +1,5 @@
 # Electro Synchronics
+<img width="250" height="250" alt="electrosynchronics" src="https://github.com/user-attachments/assets/e4324a95-4d7f-4b55-a7a7-6f8a33bfa05c" />
 
 A NeoForge mod for Minecraft 1.21.1 that adds grid-control hardware to
 Create: Electro Energetics (CEE):
