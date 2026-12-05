@@ -4,7 +4,7 @@
 A NeoForge mod for Minecraft 1.21.1 that adds grid-control hardware to
 Create: Electro Energetics (CEE):
 a **smart three-phase alternator** with a breaker, grid sync and protection, two **rectifiers**,
-and a **Lua API (`ces`)** for the CEE Electric Computer, so you can run a whole power plant from a script.
+a script-driven **synchroscope** and **frequency meter**, and a **Lua API (`ces`)** for the CEE Electric Computer, so you can run a whole power plant from a script.
 
 ## Features
 
@@ -29,6 +29,19 @@ Edited versions of CEE's meters with a single **DATA** pin on top. They measure 
 ### CEE Three Phase Rectifier / CEE Grid-Coupling Rectifier
 Three-phase AC (CEE) to DC. The grid-coupling version outputs DC on Power Grid terminals.
 The panel shows AC IN (line to line, switching to kV above 9999 V), DC OUT and load. Turn the front knob to set the output voltage.
+Pins: L1/L2/L3 on top, DC- and DC+ below. No neutral and no DATA pin.
+
+## Recipes
+
+All shaped, `_` = empty.
+
+| Item | Pattern | Key |
+|---|---|---|
+| Smart Three Phase Alternator Brushes | `B` / `A` | A = CEE alternator brushes, B = precision mechanism |
+| CEE Three Phase Rectifier | `_A_` / `DCD` / `_B_` | A = triple connector, B = double connector, C = transformer, D = diode |
+| CEE Grid-Coupling Rectifier | `_A_` / `DCD` / `_B_` | as above, but B = Power Grid wire connector |
+
+The synchroscope and the frequency meter have no recipe yet (creative tab only).
 
 ## Requirements
 
@@ -121,13 +134,13 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
 
 ## Lua scripts (`cc/`)
 
-- **`grid.lua`** is a grid manager. Set the pin, the generator IDs, the black-start generator (`START_MASTER`), and the trip current and delay at the top. It then:
-  - black-starts a dead grid with `START_MASTER`
+- **`grid.lua`** is a grid manager. Set the pin, the generators, and the trip current and delay at the top. It then:
+  - nothing connects by itself. On a dead grid the **first clicked** generator black-starts it and becomes **MASTER** (the clock source). All others wait for its clock and join **LOCKED**. `START_MASTER` (default `nil`) can limit the black start to one generator
   - with `CLOCK = true` (default) it reads the grid angle once, caches it as a clock and puts every online generator on it (label **LOCKED**). With `CLOCK = false` it uses the PLL sync and one free **MASTER**
   - `WATCHDOG` (default 5 s): if the PC turns off or the script stops, every generator goes off the grid
   - generators are listed as blocks: `{ id = "A", freq = "FA", scope = "SA" }`. `freq` / `scope` are optional meter IDs that show this generator's Hz and its offset to the grid. `GRID_FREQ_METER` shows the grid Hz; `SYNCHROSCOPE` is a shared synchroscope for the last clicked generator. A meter is only written when its value changes, or once a second
   - `VOLTAGE` sets the same EMF on every generator (`nil` = CEE value)
-  - never syncs anything by itself: click a box (or press `O` for all) to sync and connect a generator, click again to take it off
+  - click a box (or press `O` for all) to sync and connect a generator, click again to take it off
   - in PLL mode it keeps one **MASTER**; if the master drops out, the next online generator takes over
   - shows one info box per generator, with any number of generators across pages
   - press `R` to reset trips
