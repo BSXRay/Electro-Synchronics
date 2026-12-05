@@ -6,6 +6,9 @@ import com.simibubi.create.AllCreativeModeTabs;
 import de.yumii.electrosynchronics.cee.RectifierNetworking;
 import de.yumii.electrosynchronics.cee.RectifierDevice;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesBlock;
+import de.yumii.electrosynchronics.meter.DataMeterBlock;
+import de.yumii.electrosynchronics.meter.DataMeterBlockEntity;
+import de.yumii.electrosynchronics.meter.DataMeterDevice;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesBlockEntity;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesDevice;
 import net.minecraft.world.level.block.Blocks;
@@ -81,9 +84,35 @@ public class ElectroSynchronics {
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MOD_ID, "smart_three_phase_alternator_brushes"),
                     (type, level, pos, savedData) -> new SmartThreePhaseAlternatorBrushesDevice(level, pos, savedData, type)));
 
+    // Synchroscope / frequency meter (edited CEE meters) with one DATA pin, display only for now
+    public static final DeferredBlock<DataMeterBlock> SYNCHROSCOPE = BLOCKS.register("synchroscope",
+            () -> new DataMeterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_GRAY)
+                    .strength(1.5f, 6.0f).noOcclusion(), DataMeterBlock.Kind.SYNCHROSCOPE, () -> ElectroSynchronics.SYNCHROSCOPE_BE.get()));
+
+    public static final DeferredBlock<DataMeterBlock> FREQUENCY_METER = BLOCKS.register("frequency_meter",
+            () -> new DataMeterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_GRAY)
+                    .strength(1.5f, 6.0f).noOcclusion(), DataMeterBlock.Kind.FREQUENCY_METER, () -> ElectroSynchronics.FREQUENCY_METER_BE.get()));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<DataMeterBlockEntity>> SYNCHROSCOPE_BE =
+            BLOCK_ENTITIES.register("synchroscope", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new DataMeterBlockEntity(ElectroSynchronics.SYNCHROSCOPE_BE.get(), pos, state),
+                    SYNCHROSCOPE.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<DataMeterBlockEntity>> FREQUENCY_METER_BE =
+            BLOCK_ENTITIES.register("frequency_meter", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new DataMeterBlockEntity(ElectroSynchronics.FREQUENCY_METER_BE.get(), pos, state),
+                    FREQUENCY_METER.get()).build(null));
+
+    public static final DeferredHolder<SimulatedDeviceType<?>, SimulatedDeviceType<DataMeterDevice>> DATA_METER_DEVICE =
+            DEVICES.register("data_meter", () -> new SimulatedDeviceType<>(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MOD_ID, "data_meter"),
+                    (type, level, pos, savedData) -> new DataMeterDevice(level, pos, savedData, type)));
+
     public static final DeferredItem<BlockItem> CEE_RECTIFIER_ITEM = ITEMS.registerSimpleBlockItem("cee_rectifier", CEE_RECTIFIER);
     public static final DeferredItem<BlockItem> COUPLING_RECTIFIER_ITEM = ITEMS.registerSimpleBlockItem("cee_coupling_rectifier", COUPLING_RECTIFIER);
     public static final DeferredItem<BlockItem> SMART_ALTERNATOR_ITEM = ITEMS.registerSimpleBlockItem("smart_three_phase_alternator_brushes", SMART_ALTERNATOR);
+    public static final DeferredItem<BlockItem> SYNCHROSCOPE_ITEM = ITEMS.registerSimpleBlockItem("synchroscope", SYNCHROSCOPE);
+    public static final DeferredItem<BlockItem> FREQUENCY_METER_ITEM = ITEMS.registerSimpleBlockItem("frequency_meter", FREQUENCY_METER);
 
     private static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main",
             () -> CreativeModeTab.builder()
@@ -94,6 +123,8 @@ public class ElectroSynchronics {
                         output.accept(CEE_RECTIFIER_ITEM.get());
                         output.accept(COUPLING_RECTIFIER_ITEM.get());
                         output.accept(SMART_ALTERNATOR_ITEM.get());
+                        output.accept(SYNCHROSCOPE_ITEM.get());
+                        output.accept(FREQUENCY_METER_ITEM.get());
                     })
                     .build());
 

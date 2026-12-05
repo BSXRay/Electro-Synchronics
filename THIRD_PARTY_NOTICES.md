@@ -3,7 +3,8 @@
 ## Create: Electro Energetics
 
 Parts of the smart alternator (`VirtualRotor`, the phase winding and generator logic in
-`SmartThreePhaseAlternatorBrushesDevice` / `SmartThreePhaseAlternatorBrushesBlockEntity`) are ported from
+`SmartThreePhaseAlternatorBrushesDevice` / `SmartThreePhaseAlternatorBrushesBlockEntity`), and the synchroscope /
+frequency meter (block, dial renderer, edited models and textures, package `meter`) are ported from
 https://github.com/george8188625/Create-Electro-Energetics
 
 ```

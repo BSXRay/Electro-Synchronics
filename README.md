@@ -23,6 +23,9 @@ Works like CEE's three-phase alternator brushes (same rotors, same generator phy
   - **Low EMF / stopped / frequency collapse** also open the breaker automatically.
   - **Watchdog** (`ces.setWatchdog`): when the computer goes silent, the breaker opens. No grid runs unmonitored.
 
+### Synchroscope / Frequency Meter
+Edited versions of CEE's meters with a single **DATA** pin on top. They measure nothing themselves; they show what a script writes to them over the data cable (`ces.setSynchroscope` / `ces.setFrequency`), so they can sit anywhere in the DATA daisy chain. Give them an ID with a renamed name tag, as with the alternator. The goggles show the ID, the values and how old the last update is.
+
 ### CEE Three Phase Rectifier / CEE Grid-Coupling Rectifier
 Three-phase AC (CEE) to DC. The grid-coupling version outputs DC on Power Grid terminals.
 The panel shows AC IN (line to line, switching to kV above 9999 V), DC OUT and load. Turn the front knob to set the output voltage.
@@ -63,6 +66,10 @@ Every call runs on the main thread and costs about one tick, so use `getAll` for
 | `ces.isTripped(pin, id)` | `bool, reason` | Latched trip state |
 | `ces.resetTrip(pin, id)` | `true` | Clear a trip (the breaker stays open) |
 | `ces.setWatchdog(pin, id, seconds)` | `true` | Fail safe: if no `ces` call reaches the alternator for that long (computer off, script stopped, chunk unloaded), the mod opens the breaker (`openReason = "watchdog"`). `0` = off. Every call resets it |
+| `ces.getMeterID(pin)` | `id, kind, ...` or `nil` | Synchroscopes / frequency meters with an ID on the pin (`kind` = `"synchroscope"` / `"frequency_meter"`) |
+| `ces.setFrequency(pin, id, hz)` | `true` | Frequency meter shows exactly this value |
+| `ces.setSynchroscope(pin, id, offset [, angle [, hz [, tick]]])` | `true` | Synchroscope needle = `offset` in deg (as `getPhaseOffset`). `angle`, `hz` and `tick` show in the goggles |
+| `ces.clearMeter(pin, id [, kind])` | `true` | Meter back to "no data". `kind` (`"synchroscope"` / `"frequency_meter"`) picks one; without it all meters with that ID are cleared. A synchroscope and a frequency meter may share an ID |
 | `ces.getGridAngle(pin, id)` | `angle, hz, tick` or `nil` | Grid L1 angle (deg) measured at the start of game tick `tick`, and the grid frequency |
 | `ces.setClock(pin, id, angle, hz [, tick])` | `true` | Fix the rotor to a clock: EMF L1 angle = `angle + 360 * hz * (t - tick) / 20` at game tick `t` (`tick` defaults to now). No own rotor dynamics, turns sync off. Generators with the same clock never drift apart |
 | `ces.releaseClock(pin, id)` | `true` | Rotor runs free again (CEE physics / sync) |
@@ -118,6 +125,7 @@ ces.setBreaker(PIN, "B", true)           -- B joins, sync stays on
   - black-starts a dead grid with `START_MASTER`
   - with `CLOCK = true` (default) it reads the grid angle once, caches it as a clock and puts every online generator on it (label **LOCKED**). With `CLOCK = false` it uses the PLL sync and one free **MASTER**
   - `WATCHDOG` (default 5 s): if the PC turns off or the script stops, every generator goes off the grid
+  - generators are listed as blocks: `{ id = "A", freq = "FA", scope = "SA" }`. `freq` / `scope` are optional meter IDs that show this generator's Hz and its offset to the grid. `GRID_FREQ_METER` shows the grid Hz; `SYNCHROSCOPE` is a shared synchroscope for the last clicked generator. A meter is only written when its value changes, or once a second
   - `VOLTAGE` sets the same EMF on every generator (`nil` = CEE value)
   - never syncs anything by itself: click a box (or press `O` for all) to sync and connect a generator, click again to take it off
   - in PLL mode it keeps one **MASTER**; if the master drops out, the next online generator takes over
@@ -139,7 +147,7 @@ Without the addon jar the build uses the compile-only API stubs in `src/stubs/ja
 [MIT](LICENSE) © Yumii.
 
 Third-party code:
-- The alternator backend (`VirtualRotor`, the winding / generator logic) is ported from
+- The alternator backend (`VirtualRotor`, the winding / generator logic) and the synchroscope / frequency meter (edited) are ported from
   [Create: Electro Energetics](https://github.com/george8188625/Create-Electro-Energetics) by George VI. MIT License, Copyright (c) 2025 George VI. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The rectifier models (CEE Three Phase Rectifier, CEE Grid-Coupling Rectifier) are from
   [CIO Interoperable](https://github.com/KingSpios/cio_interoperable) by KingSpios, edited by me. MIT License, Copyright (c) 2026 KingSpios. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

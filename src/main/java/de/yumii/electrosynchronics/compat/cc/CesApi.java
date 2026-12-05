@@ -17,6 +17,8 @@ import dan200.computercraft.api.lua.LuaFunction;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesBlock;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesBlockEntity;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesDevice;
+import de.yumii.electrosynchronics.meter.DataMeterBlock;
+import de.yumii.electrosynchronics.meter.DataMeterBlockEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -271,6 +273,76 @@ public class CesApi implements ILuaAPI {
         return true;
     }
 
+    // ---- synchroscope / frequency meter ------------------------------------------------
+
+    /** ces.getMeterID(pin) -> id, kind, id, kind, ... : meters with an ID on that pin (nil if none). */
+    @LuaFunction(mainThread = true)
+    public final Object[] getMeterID(int pin) throws LuaException {
+        List<Object> out = new ArrayList<>();
+        for (DataMeterBlockEntity be : metersOnPin(pin)) {
+            pulse(pin, be);
+            if (!be.getMeterId().isEmpty()) {
+                out.add(be.getMeterId());
+                out.add(be.kind() == DataMeterBlock.Kind.SYNCHROSCOPE ? "synchroscope" : "frequency_meter");
+            }
+        }
+        return out.isEmpty() ? null : out.toArray();
+    }
+
+    /** ces.setFrequency(pin, id, hz) : frequency meter shows exactly this value. */
+    @LuaFunction(mainThread = true)
+    public final boolean setFrequency(int pin, String id, double hz) throws LuaException {
+        if (!Double.isFinite(hz))
+            throw new LuaException("ces: hz must be a number");
+        meter(pin, id, DataMeterBlock.Kind.FREQUENCY_METER).write(hz, 0, Double.NaN, -1);
+        return true;
+    }
+
+    /**
+     * ces.setSynchroscope(pin, id, offset [, angle [, hz [, tick]]]) : needle = offset in deg
+     * (generator vs grid, as ces.getPhaseOffset). angle / hz / tick only show in the goggles.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setSynchroscope(int pin, String id, double offset, Optional<Double> angle,
+                                         Optional<Double> hz, Optional<Double> tick) throws LuaException {
+        if (!Double.isFinite(offset))
+            throw new LuaException("ces: offset must be a number");
+        double o = ((offset + 180) % 360 + 360) % 360 - 180;
+        double a = angle.filter(Double::isFinite).map(v -> (v % 360 + 360) % 360).orElse(Double.NaN);
+        double f = hz.filter(Double::isFinite).orElse(Double.NaN);
+        long t = tick.filter(Double::isFinite).map(Math::round).orElse(-1L);
+        meter(pin, id, DataMeterBlock.Kind.SYNCHROSCOPE).write(f, o, a, t);
+        return true;
+    }
+
+    /**
+     * ces.clearMeter(pin, id [, kind]) : meter back to "no data" (needle 0). kind = "synchroscope" /
+     * "frequency_meter" picks one type; without it every meter with that ID is cleared.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean clearMeter(int pin, String id, Optional<String> kind) throws LuaException {
+        DataMeterBlock.Kind k = null;
+        if (kind.isPresent()) {
+            k = switch (kind.get()) {
+                case "synchroscope" -> DataMeterBlock.Kind.SYNCHROSCOPE;
+                case "frequency_meter" -> DataMeterBlock.Kind.FREQUENCY_METER;
+                default -> throw new LuaException("ces: kind must be \"synchroscope\" or \"frequency_meter\"");
+            };
+            meter(pin, id, k).clear();
+            return true;
+        }
+        boolean any = false;
+        for (DataMeterBlockEntity be : metersOnPin(pin))
+            if (be.getMeterId().equals(id)) {
+                pulse(pin, be);
+                be.clear();
+                any = true;
+            }
+        if (!any)
+            throw new LuaException("ces: no meter with ID '" + id + "' on pin " + pin);
+        return true;
+    }
+
     /** ces.getStatus(pin, id) -> table with every value of one alternator (one call, one tick). */
     @LuaFunction(mainThread = true)
     public final Map<String, Object> getStatus(int pin, String id) throws LuaException {
@@ -381,7 +453,7 @@ public class CesApi implements ILuaAPI {
     }
 
     /** Lights the indicator bulbs on the data cables between the computer pin and this alternator. */
-    private void pulse(int pin, SmartThreePhaseAlternatorBrushesBlockEntity be) {
+    private void pulse(int pin, BlockEntity be) {
         try {
             CEEComputerHost host = host();
             if (host.getLevel() instanceof ServerLevel level)
@@ -414,7 +486,7 @@ public class CesApi implements ILuaAPI {
     }
 
     /**
-     * All smart alternator DATA nodes reachable over peripheral (data) cable. Unlike the addon's
+     * All smart alternator and meter DATA nodes reachable over peripheral (data) cable. Unlike the addon's
      * CableGraph this walks on through alternator DATA pins, so alternators can be daisy-chained.
      */
     private static List<InWorldNode> dataPins(ServerLevel level, InWorldNode start) {
@@ -433,13 +505,50 @@ public class CesApi implements ILuaAPI {
                 InWorldNode next = c.node1().equals(node) ? c.node2() : c.node1();
                 if (next.sourcePos().equals(start.sourcePos()) || !seen.add(next))
                     continue; // back into the computer, or already visited
-                if (next.id() == SmartThreePhaseAlternatorBrushesBlock.DATA && level.isLoaded(next.sourcePos())
-                        && level.getBlockEntity(next.sourcePos()) instanceof SmartThreePhaseAlternatorBrushesBlockEntity)
+                if (isDataPin(level, next))
                     found.add(next);
                 queue.add(next); // keep walking: daisy chain
             }
         }
         return found;
+    }
+
+    /** DATA pin of a smart alternator or of a synchroscope / frequency meter. */
+    private static boolean isDataPin(ServerLevel level, InWorldNode node) {
+        if (!level.isLoaded(node.sourcePos()))
+            return false;
+        BlockEntity be = level.getBlockEntity(node.sourcePos());
+        return (be instanceof SmartThreePhaseAlternatorBrushesBlockEntity && node.id() == SmartThreePhaseAlternatorBrushesBlock.DATA)
+                || (be instanceof DataMeterBlockEntity && node.id() == DataMeterBlock.DATA);
+    }
+
+    private List<DataMeterBlockEntity> metersOnPin(int pin) throws LuaException {
+        CEEComputerHost host = host();
+        int count = host.getSignalCount();
+        if (pin < 1 || pin > count)
+            throw new LuaException("ces: pin must be 1.." + count + ", got " + pin);
+        if (!(host.getLevel() instanceof ServerLevel level))
+            throw new LuaException("ces: no server level");
+        List<DataMeterBlockEntity> result = new ArrayList<>();
+        for (InWorldNode node : cachedDataPins(level, pinNode(host, pin)))
+            if (level.getBlockEntity(node.sourcePos()) instanceof DataMeterBlockEntity be && !result.contains(be))
+                result.add(be);
+        result.sort(Comparator.comparingLong(be -> be.getBlockPos().asLong()));
+        return result;
+    }
+
+    private DataMeterBlockEntity meter(int pin, String id, DataMeterBlock.Kind kind) throws LuaException {
+        // filter by type first: a synchroscope and a frequency meter may share an ID
+        for (DataMeterBlockEntity be : metersOnPin(pin))
+            if (be.getMeterId().equals(id) && (kind == null || be.kind() == kind)) {
+                pulse(pin, be);
+                return be;
+            }
+        throw new LuaException("ces: no " + (kind == null ? "meter" : name(kind)) + " with ID '" + id + "' on pin " + pin);
+    }
+
+    private static String name(DataMeterBlock.Kind kind) {
+        return kind == DataMeterBlock.Kind.SYNCHROSCOPE ? "synchroscope" : "frequency meter";
     }
 
     private SmartThreePhaseAlternatorBrushesBlockEntity byId(int pin, String id) throws LuaException {

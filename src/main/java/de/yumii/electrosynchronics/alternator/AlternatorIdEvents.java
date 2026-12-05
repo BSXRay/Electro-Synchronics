@@ -20,7 +20,9 @@ public final class AlternatorIdEvents {
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!event.getItemStack().is(Items.NAME_TAG))
             return;
-        if (!(event.getLevel().getBlockState(event.getPos()).getBlock() instanceof SmartThreePhaseAlternatorBrushesBlock))
+        var block = event.getLevel().getBlockState(event.getPos()).getBlock();
+        if (!(block instanceof SmartThreePhaseAlternatorBrushesBlock
+                || block instanceof de.yumii.electrosynchronics.meter.DataMeterBlock))
             return;
 
         SmartThreePhaseAlternatorBrushesBlock.applyNameTag(event.getItemStack(), event.getLevel(), event.getPos(), event.getEntity());

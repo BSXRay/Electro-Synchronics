@@ -1,3 +1,7 @@
 {
-  "values": [ "electrosynchronics:smart_three_phase_alternator_brushes" ]
+  "values": [
+    "electrosynchronics:smart_three_phase_alternator_brushes",
+    "electrosynchronics:synchroscope",
+    "electrosynchronics:frequency_meter"
+  ]
 }

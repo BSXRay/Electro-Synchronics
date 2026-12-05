@@ -48,5 +48,16 @@
   "electrosynchronics.gui.goggles.syncing": "Sync: aktiv",
   "electrosynchronics.gui.goggles.breaker_tripped": "Schalter: AUSGELÖST ",
   "electrosynchronics.gui.goggles.clock": "Takt: ",
-  "electrosynchronics.gui.goggles.voltage_set": "Spannung gesetzt: "
+  "electrosynchronics.gui.goggles.voltage_set": "Spannung gesetzt: ",
+  "block.electrosynchronics.synchroscope": "Synchronoskop",
+  "block.electrosynchronics.frequency_meter": "Frequenzmesser",
+  "electrosynchronics.meter_id.set": "Messgerät-ID gesetzt: %s",
+  "electrosynchronics.gui.goggles.synchroscope": "Synchronoskop",
+  "electrosynchronics.gui.goggles.frequency_meter": "Frequenzmesser",
+  "electrosynchronics.gui.goggles.meter_no_data": "Keine Daten (ces.setSynchroscope / ces.setFrequency)",
+  "electrosynchronics.gui.goggles.meter_frequency": "Frequenz: ",
+  "electrosynchronics.gui.goggles.meter_offset": "Versatz: ",
+  "electrosynchronics.gui.goggles.meter_angle": "Phasenwinkel: ",
+  "electrosynchronics.gui.goggles.meter_tick": "Tick: ",
+  "electrosynchronics.gui.goggles.meter_age": "Letztes Update: "
 }

@@ -140,6 +140,10 @@ public class SmartThreePhaseAlternatorBrushesBlock extends DirectionalKineticEle
             String id = name.getString();
             be.setAlternatorId(id);
             player.displayClientMessage(Component.translatable("electrosynchronics.alternator_id.set", id), true);
+        } else if (level.getBlockEntity(pos) instanceof de.yumii.electrosynchronics.meter.DataMeterBlockEntity meter) {
+            String id = name.getString();
+            meter.setMeterId(id);
+            player.displayClientMessage(Component.translatable("electrosynchronics.meter_id.set", id), true);
         }
     }
 

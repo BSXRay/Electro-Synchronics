@@ -11,7 +11,16 @@
 
 ------------------------------------------------------------------ settings
 local PIN          = 2                      -- computer pin with the data cable
-local GENERATORS   = { "A", "B", "C" }      -- alternator IDs (name tag), any number
+-- One block per generator (any number). id = alternator ID (name tag). Optional, per generator:
+--   freq  = ID of a frequency meter: shows this generator's Hz
+--   scope = ID of a synchroscope:    shows this generator vs the grid (offset, angle, Hz, tick)
+-- A plain "A" instead of a block works too.
+local GENERATORS = {
+  { id = "A", freq = nil, scope = nil },
+  { id = "B", freq = nil, scope = nil },
+  { id = "C", freq = nil, scope = nil },
+}
+local GRID_FREQ_METER = nil                 -- ID of a frequency meter for the grid itself (nil = none)
 local START_MASTER = nil                    -- nil: the first clicked generator black starts a dead grid and
                                             --   becomes MASTER (gives the clock); "A": only A may black start
 local MAX_CURRENT  = 60                     -- A per phase; the mod trips above this (0 = off)
@@ -28,6 +37,8 @@ local CLOCK        = true                   -- fix all generators to one cached 
 local CLOCK_STEADY = 0.02                   -- Hz, max change per poll before the clock is taken (10 polls)
 local CLOCK_FREQ   = nil                    -- Hz for the clock, nil = the measured grid frequency
 local VOLTAGE      = nil                    -- V RMS L-N EMF for every generator, nil = CEE (rotor stress)
+local SYNCHROSCOPE = nil                    -- ID of a shared synchroscope: shows the last clicked generator
+                                            --   vs the grid (offset, angle, Hz, tick) (nil = none)
 ------------------------------------------------------------------
 
 if type(ces) ~= "table" then
@@ -40,8 +51,9 @@ local BOX_W, BOX_H = 17, 8
 -- generator table, one entry per ID
 local gens = {}
 
-for i, id in ipairs(GENERATORS) do
-  gens[i] = { id = id, want = false, status = "INIT",
+for i, e in ipairs(GENERATORS) do
+  if type(e) ~= "table" then e = { id = e } end
+  gens[i] = { id = e.id, freqMeter = e.freq, scopeMeter = e.scope, want = false, status = "INIT",
               I = { 0, 0, 0 }, V = { 0, 0, 0 }, G = { 0, 0, 0 },
               P = 0, f = 0, off = nil, breaker = false, sync = false }
 end
@@ -50,7 +62,7 @@ end
 local startMsg = ""
 if START_MASTER then
   local known = false
-  for _, id in ipairs(GENERATORS) do if id == START_MASTER then known = true end end
+  for _, g in ipairs(gens) do if g.id == START_MASTER then known = true end end
   if not known then startMsg = "START_MASTER not in GENERATORS: " .. START_MASTER end
 end
 
@@ -88,6 +100,7 @@ end
 -- itself (same tick, latched), the script only shows and resets them.
 local blackStarted = false
 local clock = nil   -- cached grid clock { angle, freq, time } (CLOCK mode)
+local scopeGen = nil   -- generator shown on SYNCHROSCOPE (last clicked)
 
 -- read the clock from a generator on the live grid (once), lock that generator to it as well
 local function takeClock(g)
@@ -225,6 +238,7 @@ local function read(g, s)
   g.openReason = s.openReason
   g.E = s.energy
   g.clock = s.clock
+  g.phase, g.gridTime = s.phase, s.gridTime
   if (VOLTAGE and s.voltageSet ~= VOLTAGE) or (not VOLTAGE and s.voltageSet) then
     ces.setVoltage(PIN, g.id, VOLTAGE)
   end
@@ -253,6 +267,50 @@ local function keepOneMaster()
   if #masters > 1 then message = "warning: " .. #masters .. " masters, not synced to each other" end
 end
 
+-- meters on the data cable. Every write is one ces call (~1 tick), so a meter is only written
+-- when its value changed or once a second (keeps the "last update" in its goggles fresh).
+local meterCache = {}
+
+local function writeMeter(id, key, fn, ...)
+  local slot = tostring(fn) .. id   -- per meter type: a frequency meter and a synchroscope may share an ID
+  if fn == ces.clearMeter then slot = tostring(ces.setSynchroscope) .. id end
+  local c = meterCache[slot]
+  if c and c.key == key and os.clock() - c.t < 1 then return end
+  local ok, err = pcall(fn, PIN, id, ...)
+  meterCache[slot] = { key = key, t = os.clock() }
+  if not ok then message = tostring(err) end
+end
+
+local function freqMeter(id, hz)
+  writeMeter(id, ("%.3f"):format(hz or 0), ces.setFrequency, hz or 0)
+end
+
+local function scopeMeter(id, g)
+  if g and g.off then
+    writeMeter(id, ("%.2f|%.3f|%s"):format(g.off, g.f or 0, tostring(g.breaker)),
+      ces.setSynchroscope, g.off, g.phase, g.f, g.gridTime)
+  else
+    writeMeter(id, "clear", ces.clearMeter, "synchroscope")
+  end
+end
+
+local function feedMeters()
+  if GRID_FREQ_METER then
+    local f = 0
+    for _, g in ipairs(gens) do if g.status == "ONLINE" then f = g.f break end end
+    freqMeter(GRID_FREQ_METER, f)
+  end
+  for _, g in ipairs(gens) do
+    if g.freqMeter then freqMeter(g.freqMeter, g.f) end
+    if g.scopeMeter then scopeMeter(g.scopeMeter, g) end
+  end
+  if SYNCHROSCOPE then
+    local g = scopeGen
+    if not g then for _, o in ipairs(gens) do if o.status == "ONLINE" then g = o break end end end
+    scopeMeter(SYNCHROSCOPE, g)
+  end
+end
+
 local function poller()
   -- safe start: everything off the grid, trip level into every alternator
   for _, g in ipairs(gens) do
@@ -277,6 +335,7 @@ local function poller()
       end
     end
     pcall(keepOneMaster)
+    pcall(feedMeters)
     sleep(0)
   end
 end
@@ -425,6 +484,7 @@ local function ui()
       for _, bx in ipairs(boxes) do
         if b >= bx.x1 and b <= bx.x2 and c >= bx.y1 and c <= bx.y2 then
           bx.g.request = true
+          scopeGen = bx.g
           message = bx.g.id .. (bx.g.tripped and " reset" or (bx.g.want and " -> standby" or " -> online"))
         end
       end

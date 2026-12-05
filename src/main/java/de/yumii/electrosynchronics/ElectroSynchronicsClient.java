@@ -3,6 +3,7 @@ package de.yumii.electrosynchronics;
 import de.yumii.electrosynchronics.cee.CeeRectifierRenderer;
 import de.yumii.electrosynchronics.cee.RectifierClient;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesRenderer;
+import de.yumii.electrosynchronics.meter.DataMeterRenderer;
 import com.george_vi.electroenergetics.CEEPartialModels;
 import com.simibubi.create.content.kinetics.base.OrientedRotatingVisual;
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
@@ -22,6 +23,9 @@ public final class ElectroSynchronicsClient {
         event.registerBlockEntityRenderer(ElectroSynchronics.RECTIFIER_BE.get(), CeeRectifierRenderer::new);
         event.registerBlockEntityRenderer(ElectroSynchronics.COUPLING_RECTIFIER_BE.get(), CeeRectifierRenderer::new);
         event.registerBlockEntityRenderer(ElectroSynchronics.SMART_ALTERNATOR_BE.get(), SmartThreePhaseAlternatorBrushesRenderer::new);
+        DataMeterRenderer.init();
+        event.registerBlockEntityRenderer(ElectroSynchronics.SYNCHROSCOPE_BE.get(), DataMeterRenderer::new);
+        event.registerBlockEntityRenderer(ElectroSynchronics.FREQUENCY_METER_BE.get(), DataMeterRenderer::new);
     }
 
     @SubscribeEvent
