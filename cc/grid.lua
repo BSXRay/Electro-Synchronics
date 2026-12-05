@@ -12,7 +12,8 @@
 ------------------------------------------------------------------ settings
 local PIN          = 2                      -- computer pin with the data cable
 local GENERATORS   = { "A", "B", "C" }      -- alternator IDs (name tag), any number
-local START_MASTER = "A"                    -- only this one may black start a dead grid, after a click (nil = any)
+local START_MASTER = nil                    -- nil: the first clicked generator black starts a dead grid and
+                                            --   becomes MASTER (gives the clock); "A": only A may black start
 local MAX_CURRENT  = 60                     -- A per phase; the mod trips above this (0 = off)
 local TRIP_DELAY   = 1.0                    -- s the current must stay above MAX_CURRENT (inrush ok)
 local SYNC_TOL     = 2                      -- deg, max |offset| before closing (0 = exact, works with sync)
@@ -90,7 +91,7 @@ local clock = nil   -- cached grid clock { angle, freq, time } (CLOCK mode)
 local function takeClock(g)
   local a, f, t = ces.getGridAngle(PIN, g.id)
   if not a then return false end
-  clock = { a, CLOCK_FREQ or f, t }
+  clock = { a, CLOCK_FREQ or f, t, owner = g.id }
   ces.setClock(PIN, g.id, clock[1], clock[2], clock[3])
   message = ("clock %.2fHz cached, %s locked"):format(clock[2], g.id)
   return true
@@ -324,7 +325,14 @@ local function drawBox(g, x, y)
 
   local sc = STATUS_COL[g.status] or colours.grey
   local label = g.status
-  if g.status == "ONLINE" then label = g.clock and "LOCKED" or (not g.sync and "MASTER") or "ONLINE" end
+  if g.status == "ONLINE" then
+    if CLOCK then
+      -- the generator that black started (and gives the clock) is MASTER, the rest LOCKED
+      label = (clock and clock.owner == g.id or not g.clock) and "MASTER" or "LOCKED"
+    else
+      label = g.sync and "ONLINE" or "MASTER"
+    end
+  end
   put(x, y, pad(" " .. g.id, w - 8) .. rpad(label .. " ", 8), colours.white, sc)
 
   for p = 1, 3 do
