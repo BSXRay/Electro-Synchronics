@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " A ",
+    "DCD",
+    " B "
+  ],
+  "key": {
+    "A": { "item": "electroenergetics:triple_connector" },
+    "B": { "item": "powergrid:wire_connector" },
+    "C": { "item": "electroenergetics:transformer" },
+    "D": { "item": "electroenergetics:diode" }
+  },
+  "result": { "id": "electrosynchronics:cee_coupling_rectifier", "count": 1 }
+}

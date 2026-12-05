@@ -12,7 +12,7 @@
 ------------------------------------------------------------------ settings
 local PIN          = 2                      -- computer pin with the data cable
 local GENERATORS   = { "A", "B", "C" }      -- alternator IDs (name tag), any number
-local START_MASTER = "A"                    -- black starts the dead grid when the script starts (nil = none)
+local START_MASTER = "A"                    -- only this one may black start a dead grid, after a click (nil = any)
 local MAX_CURRENT  = 60                     -- A per phase; the mod trips above this (0 = off)
 local TRIP_DELAY   = 1.0                    -- s the current must stay above MAX_CURRENT (inrush ok)
 local SYNC_TOL     = 2                      -- deg, max |offset| before closing (0 = exact, works with sync)
@@ -22,6 +22,7 @@ local DEAD_GRID    = 10                     -- V, below this the grid counts as 
 local EXTERNAL_GRID = false                 -- true: normal CEE generators also feed this grid
                                             --   (then no smart generator has to be the master)
 local CLOCK        = true                   -- fix all generators to one cached clock (see top)
+local CLOCK_STEADY = 0.02                   -- Hz, max change per poll before the clock is taken (10 polls)
 local CLOCK_FREQ   = nil                    -- Hz for the clock, nil = the measured grid frequency
 local VOLTAGE      = nil                    -- V RMS L-N EMF for every generator, nil = CEE (rotor stress)
 ------------------------------------------------------------------
@@ -37,20 +38,22 @@ local BOX_W, BOX_H = 17, 8
 local gens = {}
 
 for i, id in ipairs(GENERATORS) do
-  gens[i] = { id = id, want = (id == START_MASTER), status = "INIT",
+  gens[i] = { id = id, want = false, status = "INIT",
               I = { 0, 0, 0 }, V = { 0, 0, 0 }, G = { 0, 0, 0 },
               P = 0, f = 0, off = nil, breaker = false, sync = false }
 end
 
-local page = 1
-local message = ""
-
 -- START_MASTER must be one of GENERATORS
+local startMsg = ""
 if START_MASTER then
   local known = false
   for _, id in ipairs(GENERATORS) do if id == START_MASTER then known = true end end
-  if not known then message = "START_MASTER not in GENERATORS: " .. START_MASTER end
+  if not known then startMsg = "START_MASTER not in GENERATORS: " .. START_MASTER end
 end
+
+local page = 1
+local message = startMsg
+
 
 ------------------------------------------------------------------ helpers
 local function maxOf(t) return math.max(t[1] or 0, t[2] or 0, t[3] or 0) end
@@ -104,8 +107,8 @@ local function connect(g)
     return
   end
   if (g.G[1] or 0) < DEAD_GRID then
-    -- dead grid: black start, but only one generator per poll round
-    if blackStarted then
+    -- dead grid: black start, only START_MASTER and only one generator per poll round
+    if (START_MASTER and g.id ~= START_MASTER) or blackStarted then
       g.status, g.why = "WAIT", "grid dead"
       return
     end
@@ -113,13 +116,14 @@ local function connect(g)
     if g.sync then ces.cancelSync(PIN, g.id) end
     if g.clock then ces.releaseClock(PIN, g.id) end
     clock = nil   -- new grid, new clock (taken once it is live)
+    g.steady, g.fLast = 0, nil
     ces.setBreaker(PIN, g.id, true)
     g.status = "ONLINE"
     message = g.id .. " black start"
     return
   end
   if not g.clicked then
-    -- START_MASTER found a live grid: it only black starts, it never syncs by itself
+    -- never connects without a click
     g.want = false
     message = g.id .. ": grid already live, click to sync"
     return
@@ -181,7 +185,12 @@ local function control(g)
   elseif g.breaker then
     g.status, g.syncStart, g.why = "ONLINE", nil, nil
     -- CLOCK: the first online generator on a live grid gives the clock (once)
-    if CLOCK and not clock and (g.G[1] or 0) >= DEAD_GRID then takeClock(g) end
+    -- only once its frequency is steady (not while it still runs up)
+    if CLOCK and not clock and (g.G[1] or 0) >= DEAD_GRID then
+      if g.fLast and math.abs(g.f - g.fLast) < CLOCK_STEADY then g.steady = (g.steady or 0) + 1 else g.steady = 0 end
+      g.fLast = g.f
+      if g.steady >= 10 then takeClock(g) else g.why = "clock: wait Hz" end
+    end
   else
     connect(g)   -- also reconnects after the mod opened the breaker (stall)
   end

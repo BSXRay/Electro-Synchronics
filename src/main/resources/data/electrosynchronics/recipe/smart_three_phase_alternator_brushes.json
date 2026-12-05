@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "B",
+    "A"
+  ],
+  "key": {
+    "A": { "item": "electroenergetics:alternator_brushes" },
+    "B": { "item": "create:precision_mechanism" }
+  },
+  "result": { "id": "electrosynchronics:smart_three_phase_alternator_brushes", "count": 1 }
+}
