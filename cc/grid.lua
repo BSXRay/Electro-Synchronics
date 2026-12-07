@@ -7,6 +7,8 @@
 --   so all rotors are fixed to it and can never drift apart. Label LOCKED.
 -- CLOCK = false: the mod's PLL (ces.sync); one generator runs free as MASTER, the others follow.
 -- Needs the Electro Synchronics build with ces.getAll / setClock / setVoltage.
+-- RESUME: every click saves which generators are on and who is MASTER (STATE_FILE). After a
+--   restart only those come back: grid dead -> the saved MASTER black starts, then the others sync.
 -- Keys: R = reset all trips, Left/Right = page, Q = quit (watchdog takes the generators off after WATCHDOG s)
 
 ------------------------------------------------------------------ settings
@@ -39,6 +41,9 @@ local CLOCK_FREQ   = nil                    -- Hz for the clock, nil = the measu
 local VOLTAGE      = nil                    -- V RMS L-N EMF for every generator, nil = CEE (rotor stress)
 local SYNCHROSCOPE = nil                    -- ID of a shared synchroscope: shows the last clicked generator
                                             --   vs the grid (offset, angle, Hz, tick) (nil = none)
+local AUTO_RESUME  = true                   -- after a restart bring back the generators that were on
+local STATE_FILE   = "grid.state"           -- saved: generators switched on + MASTER
+local RESUME_DELAY = 3                      -- s after start before resuming (chunks load)
 ------------------------------------------------------------------
 
 if type(ces) ~= "table" then
@@ -68,6 +73,55 @@ end
 
 local page = 1
 local message = startMsg
+
+------------------------------------------------------------------ saved state (resume)
+local masterId = nil      -- generator that black started / is MASTER now (saved)
+local savedMaster = nil   -- MASTER from the state file
+local resumeAt = 0        -- os.clock() from which resumed generators may connect
+local stateDirty = false
+
+local function saveState()
+  local on = {}
+  for _, g in ipairs(gens) do if g.saveWant then on[#on + 1] = g.id end end
+  local f = fs.open(STATE_FILE, "w")
+  if not f then message = "cannot write " .. STATE_FILE return end
+  f.write(textutils.serialize({ on = on, master = masterId or savedMaster }))
+  f.close()
+end
+
+local function loadState()
+  if not fs.exists(STATE_FILE) then return nil end
+  local f = fs.open(STATE_FILE, "r")
+  if not f then return nil end
+  local st = textutils.unserialize(f.readAll() or "")
+  f.close()
+  return type(st) == "table" and st or nil
+end
+
+if AUTO_RESUME then
+  local st = loadState()
+  if st and type(st.on) == "table" then
+    local names = {}
+    for _, id in ipairs(st.on) do
+      for _, g in ipairs(gens) do
+        if g.id == id then
+          g.want, g.clicked, g.resume, g.saveWant = true, true, true, true
+          names[#names + 1] = id
+        end
+      end
+    end
+    savedMaster = st.master
+    if #names > 0 then
+      resumeAt = os.clock() + RESUME_DELAY
+      message = "resume " .. table.concat(names, ",") .. (savedMaster and (" (master " .. savedMaster .. ")") or "")
+    end
+  end
+end
+
+local function resuming()
+  for _, g in ipairs(gens) do if g.resume then return true end end
+  return false
+end
 
 
 ------------------------------------------------------------------ helpers
@@ -113,6 +167,10 @@ local function takeClock(g)
 end
 
 local function connect(g)
+  if g.resume and os.clock() < resumeAt then
+    g.status, g.why = "WAIT", ("resume in %ds"):format(math.ceil(resumeAt - os.clock()))
+    return
+  end
   if g.f < 1 then
     g.status, g.syncStart, g.why = "STOPPED", nil, "not running"
     return
@@ -128,7 +186,17 @@ local function connect(g)
       g.status, g.why = "WAIT", "grid dead"
       return
     end
+    if g.resume then
+      -- resume: the saved MASTER black starts first (others only if it does not run)
+      for _, m in ipairs(gens) do
+        if m ~= g and m.id == savedMaster and m.resume and not m.tripped and m.f >= 1 then
+          g.status, g.why = "WAIT", "wait master " .. m.id
+          return
+        end
+      end
+    end
     blackStarted = true
+    if masterId ~= g.id then masterId, stateDirty = g.id, true end
     if g.sync then ces.cancelSync(PIN, g.id) end
     if g.clock then ces.releaseClock(PIN, g.id) end
     clock = nil   -- new grid, new clock (taken once it is live)
@@ -195,6 +263,8 @@ local function control(g)
     else
       g.want = not g.want
       g.clicked = g.want   -- only a click may start sync
+      g.resume = nil       -- a click overrides the resume
+      g.saveWant, stateDirty = g.want, true
     end
   end
 
@@ -211,6 +281,7 @@ local function control(g)
     g.status, g.syncStart, g.why = "STANDBY", nil, "click = sync+on"
   elseif g.breaker then
     g.status, g.syncStart, g.why = "ONLINE", nil, nil
+    g.resume = nil
     -- CLOCK: the first online generator on a live grid gives the clock (once)
     -- only once its frequency is steady (not while it still runs up)
     if CLOCK and not clock and (g.G[1] or 0) >= DEAD_GRID then
@@ -262,6 +333,7 @@ local function keepOneMaster()
   if #masters == 0 and #followers > 0 then
     ces.cancelSync(PIN, followers[1].id)
     followers[1].sync = false
+    masterId, stateDirty = followers[1].id, true
     message = followers[1].id .. " is master now"
   end
   if #masters > 1 then message = "warning: " .. #masters .. " masters, not synced to each other" end
@@ -336,6 +408,7 @@ local function poller()
     end
     pcall(keepOneMaster)
     pcall(feedMeters)
+    if stateDirty then stateDirty = false; pcall(saveState) end
     sleep(0)
   end
 end
@@ -455,6 +528,11 @@ local function draw()
   put(1, 1, (" "):rep(W), colours.white, colours.blue)
   put(2, 1, ("GRID %d/%d on  %s  %.1fHz  %s L-N"):format(online, #gens, fmtW(total), f, fmtV(v)),
       colours.white, colours.blue)
+  if resuming() then
+    local t = " RESUME "
+    if os.clock() < resumeAt then t = (" RESUME %ds "):format(math.ceil(resumeAt - os.clock())) end
+    put(W - #t + 1, 1, t, colours.white, colours.orange)
+  end
 
   boxes = {}
   local first = (page - 1) * perPage + 1
