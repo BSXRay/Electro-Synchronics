@@ -79,7 +79,7 @@ public final class RectifierDevice extends SimpleElectricalDevice {
             RectifierState state = currentState();
             if (state != null && ceeDcOutput()) state.updateOutputVoltage(0);
             updateHost(0, new double[3], new double[3], new double[3], 0, false, false);
-            if (state != null && state.isEnabled()) state.tripBreaker();
+            if (state != null && state.isEnabled()) state.tripBreaker(true);
             return;
         }
 
@@ -123,8 +123,8 @@ public final class RectifierDevice extends SimpleElectricalDevice {
         }
         updateHost(lineAverage, phaseRms, lineRms, offsets, frequency, acb, unsteady);
         if (state != null && state.isEnabled()) {
-            if (!state.hasValidInput()) state.tripBreaker();
-            else if (dcWatts >= CEE_MAX_POWER) state.tripBreaker();
+            if (!state.hasValidInput()) state.tripBreaker(true);
+            else if (dcWatts >= CEE_MAX_POWER) state.tripBreaker(false);
         }
     }
 

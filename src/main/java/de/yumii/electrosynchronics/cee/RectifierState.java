@@ -16,6 +16,8 @@ public final class RectifierState {
     }
 
     public static final float KNOB_SWEEP = 270f;
+    /** Ticks the AC input must stay in range before a no-AC trip switches back on by itself. */
+    public static final int AUTO_RESET_TICKS = 40;
     private final SmartBlockEntity blockEntity;
     private final double maxPower;
     private volatile boolean enabled;
@@ -32,6 +34,9 @@ public final class RectifierState {
     private volatile double dcOutputWatts;
     private volatile double acInputWatts;
     private volatile boolean tripped;
+    /** Tripped by lost / out-of-range AC (not overload): switches back on once the input returns. */
+    private volatile boolean autoReset;
+    private int validInputTicks;
     private float knob, previousKnob, button, previousButton;
     /** Client-only hum handle retained as Object to keep common state free of client sound types. */
     Object soundInstance;
@@ -53,7 +58,7 @@ public final class RectifierState {
     public static float knobDegrees(double setpoint) { return (float) (-KNOB_SWEEP * setpoint / RectifierDevice.MAX_SETPOINT); }
     public double maxPower() { return maxPower; }
     public RectifierDevice.State state() {
-        if (tripped) return RectifierDevice.State.TRIPPED;
+        if (tripped) return autoReset ? RectifierDevice.State.NO_AC : RectifierDevice.State.TRIPPED;
         if (!enabled) return RectifierDevice.State.OFF;
         if (!hasValidInput()) {
             for (double volts : phaseVolts) if (volts > RectifierDevice.MAX_PHASE_VOLTS) return RectifierDevice.State.OVERVOLTAGE;
@@ -119,13 +124,18 @@ public final class RectifierState {
         dcOutputWatts = safeWatts;
         acInputWatts = safeWatts;
         if (changed) changed();
-        if (enabled && safeWatts >= RectifierDevice.CEE_MAX_POWER) tripBreaker();
+        if (enabled && safeWatts >= RectifierDevice.CEE_MAX_POWER) tripBreaker(false);
     }
 
-    /** Latches the breaker open until the player switches it back on. */
-    public void tripBreaker() {
+    /**
+     * Opens the breaker. Overload ({@code noAc = false}) latches until the player switches it back on;
+     * a trip from lost AC input switches back on by itself once the input is back in range.
+     */
+    public void tripBreaker(boolean noAc) {
         if (tripped) return;
         tripped = true;
+        autoReset = noAc;
+        validInputTicks = 0;
         enabled = false;
         setPoweredState(false);
         changed();
@@ -135,6 +145,7 @@ public final class RectifierState {
         if (blockEntity.getLevel() == null || blockEntity.getLevel().isClientSide) return;
         this.enabled = enabled;
         if (enabled) tripped = false;
+        autoReset = false;
         setPoweredState(enabled);
         changed();
     }
@@ -204,6 +215,12 @@ public final class RectifierState {
         if (blockEntity.getLevel() instanceof ServerLevel) {
             var state = blockEntity.getBlockState();
             if (state.hasProperty(BlockStateProperties.POWERED)) enabled = state.getValue(BlockStateProperties.POWERED);
+            // auto reset after a no-AC trip (e.g. grid down after a server reboot)
+            if (tripped && autoReset && hasValidInput()) {
+                if (++validInputTicks >= AUTO_RESET_TICKS) setEnabled(true);
+            } else {
+                validInputTicks = 0;
+            }
         }
         animate((float) (-KNOB_SWEEP * setpoint / RectifierDevice.MAX_SETPOINT));
     }
@@ -220,6 +237,7 @@ public final class RectifierState {
         dcOutputWatts = tag.getDouble("RectifierDcOutputWatts");
         acInputWatts = tag.getDouble("RectifierAcInputWatts");
         tripped = tag.getBoolean("RectifierTripped");
+        autoReset = tag.getBoolean("RectifierAutoReset");
         for (int i = 0; i < 3; i++) {
             phaseVolts[i] = tag.getDouble("RectifierPhaseVolts" + i);
             lineVolts[i] = tag.getDouble("RectifierLineVolts" + i);
@@ -238,6 +256,7 @@ public final class RectifierState {
         tag.putDouble("RectifierDcOutputWatts", dcOutputWatts);
         tag.putDouble("RectifierAcInputWatts", acInputWatts);
         tag.putBoolean("RectifierTripped", tripped);
+        tag.putBoolean("RectifierAutoReset", autoReset);
         for (int i = 0; i < 3; i++) {
             tag.putDouble("RectifierPhaseVolts" + i, phaseVolts[i]);
             tag.putDouble("RectifierLineVolts" + i, lineVolts[i]);

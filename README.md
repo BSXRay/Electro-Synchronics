@@ -30,6 +30,7 @@ Edited versions of CEE's meters with a single **DATA** pin on top. They measure 
 Three-phase AC (CEE) to DC. The grid-coupling version outputs DC on Power Grid terminals.
 The panel shows AC IN (line to line, switching to kV above 9999 V), DC OUT and load. Turn the front knob to set the output voltage.
 Pins: L1/L2/L3 on top, DC- and DC+ below. No neutral and no DATA pin.
+If the AC input is lost or leaves its voltage band (e.g. the grid is down after a server reboot), the rectifier switches off and shows **NO AC**. Once all three phases are back in range for 2 s, it switches back on by itself. An overload trip (50 kW) stays latched (**TRIPPED**) until you switch it on again.
 
 ## Recipes
 
