@@ -51,7 +51,7 @@ The synchroscope and the frequency meter have no recipe yet (creative tab only).
 | NeoForge | 21.1.235+ |
 | Create | 6.0.10 |
 | Create: Electro Energetics | 1.2.0 |
-| Power Grid | needed for the grid-coupling rectifier |
+| Power Grid 0.6.0+ | optional: without it the game starts without the grid-coupling rectifier (block, item and recipe) |
 | CC: Tweaked + CC CEE addon (`computercraft_cee_addon`) | optional, for the `ces` Lua API |
 
 ## `ces` Lua API

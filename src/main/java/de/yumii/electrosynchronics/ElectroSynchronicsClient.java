@@ -2,6 +2,7 @@ package de.yumii.electrosynchronics;
 
 import de.yumii.electrosynchronics.cee.CeeRectifierRenderer;
 import de.yumii.electrosynchronics.cee.RectifierClient;
+import de.yumii.electrosynchronics.compat.powergrid.PowerGridClientCompat;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesRenderer;
 import de.yumii.electrosynchronics.meter.DataMeterRenderer;
 import com.george_vi.electroenergetics.CEEPartialModels;
@@ -21,7 +22,7 @@ public final class ElectroSynchronicsClient {
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         CeeRectifierRenderer.init();
         event.registerBlockEntityRenderer(ElectroSynchronics.RECTIFIER_BE.get(), CeeRectifierRenderer::new);
-        event.registerBlockEntityRenderer(ElectroSynchronics.COUPLING_RECTIFIER_BE.get(), CeeRectifierRenderer::new);
+        if (ElectroSynchronics.COUPLING_RECTIFIER_ITEM != null) PowerGridClientCompat.registerRenderers(event);
         event.registerBlockEntityRenderer(ElectroSynchronics.SMART_ALTERNATOR_BE.get(), SmartThreePhaseAlternatorBrushesRenderer::new);
         DataMeterRenderer.init();
         event.registerBlockEntityRenderer(ElectroSynchronics.SYNCHROSCOPE_BE.get(), DataMeterRenderer::new);

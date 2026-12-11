@@ -96,8 +96,8 @@ public class CouplingRectifierBlock extends HorizontalElectricBlock
     }
 
     @Override public Class<CouplingRectifierBlockEntity> getBlockEntityClass() { return CouplingRectifierBlockEntity.class; }
-    @Override public BlockEntityType<? extends CouplingRectifierBlockEntity> getBlockEntityType() { return ElectroSynchronics.COUPLING_RECTIFIER_BE.get(); }
-    @Override public SimulatedDeviceType<RectifierDevice> getDevice() { return ElectroSynchronics.COUPLING_RECTIFIER_DEVICE.get(); }
+    @Override public BlockEntityType<? extends CouplingRectifierBlockEntity> getBlockEntityType() { return de.yumii.electrosynchronics.compat.powergrid.PowerGridCompat.COUPLING_RECTIFIER_BE.get(); }
+    @Override public SimulatedDeviceType<RectifierDevice> getDevice() { return de.yumii.electrosynchronics.compat.powergrid.PowerGridCompat.COUPLING_RECTIFIER_DEVICE.get(); }
 
     @Override
     public Map<Integer, Vec3> getNodePositions(Level level, BlockPos pos, BlockState state) {

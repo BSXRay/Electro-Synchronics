@@ -35,14 +35,14 @@ side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="powergrid"
-type="required"
+type="optional"
 versionRange="[0.6.0,)"
 ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="architectury"
-type="required"
+type="optional"
 versionRange="[13.0.8,)"
 ordering="AFTER"
 side="BOTH"

@@ -13,6 +13,8 @@ public final class RectifierState {
     public interface Host {
         RectifierState rectifier();
         default RectifierDevice.State state() { return rectifier().state(); }
+        /** False when the DC output is not on CEE nodes (grid-coupling rectifier: Power Grid side). */
+        default boolean ceeDcOutput() { return true; }
     }
 
     public static final float KNOB_SWEEP = 270f;

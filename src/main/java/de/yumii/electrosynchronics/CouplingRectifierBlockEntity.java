@@ -19,6 +19,7 @@ public class CouplingRectifierBlockEntity extends ElectricBlockEntity implements
 
     public CouplingRectifierBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) { super(type, pos, state); }
     @Override public RectifierState rectifier() { return rectifier; }
+    @Override public boolean ceeDcOutput() { return false; }
 
     @Override
     public void buildCircuit(IElectricEntity.CircuitBuilder circuit) {

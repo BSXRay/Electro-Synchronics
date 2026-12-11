@@ -130,7 +130,8 @@ public final class RectifierDevice extends SimpleElectricalDevice {
 
     /** False for the grid coupling rectifier: its DC output (and load measurement) is on the Power Grid side. */
     private boolean ceeDcOutput() {
-        return !(level.isLoaded(pos) && level.getBlockEntity(pos) instanceof de.yumii.electrosynchronics.CouplingRectifierBlockEntity);
+        // via the Host interface, not instanceof: the coupling class needs Power Grid (optional)
+        return !(level.isLoaded(pos) && level.getBlockEntity(pos) instanceof RectifierState.Host host && !host.ceeDcOutput());
     }
 
     private RectifierState currentState() {

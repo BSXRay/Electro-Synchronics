@@ -5,6 +5,7 @@ import com.george_vi.electroenergetics.devices.device.SimulatedDeviceType;
 import com.simibubi.create.AllCreativeModeTabs;
 import de.yumii.electrosynchronics.cee.RectifierNetworking;
 import de.yumii.electrosynchronics.cee.RectifierDevice;
+import de.yumii.electrosynchronics.compat.powergrid.PowerGridCompat;
 import de.yumii.electrosynchronics.alternator.SmartThreePhaseAlternatorBrushesBlock;
 import de.yumii.electrosynchronics.meter.DataMeterBlock;
 import de.yumii.electrosynchronics.meter.DataMeterBlockEntity;
@@ -22,6 +23,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -45,10 +47,6 @@ public class ElectroSynchronics {
             () -> new CeeRectifierBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.COLOR_GRAY).strength(1.5f, 6.0f).noOcclusion()));
 
-    public static final DeferredBlock<CouplingRectifierBlock> COUPLING_RECTIFIER = BLOCKS.register("cee_coupling_rectifier",
-            () -> new CouplingRectifierBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.METAL).strength(2.0f, 6.0f).noOcclusion()));
-
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RectifierBlockEntity>> RECTIFIER_BE =
             BLOCK_ENTITIES.register("cee_rectifier", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new RectifierBlockEntity(ElectroSynchronics.RECTIFIER_BE.get(), pos, state),
@@ -57,16 +55,6 @@ public class ElectroSynchronics {
     public static final DeferredHolder<SimulatedDeviceType<?>, SimulatedDeviceType<RectifierDevice>> RECTIFIER_DEVICE =
             DEVICES.register("rectifier", () -> new SimulatedDeviceType<>(
                     net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MOD_ID, "rectifier"),
-                    (type, level, pos, savedData) -> new RectifierDevice(level, pos, savedData, type)));
-
-    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CouplingRectifierBlockEntity>> COUPLING_RECTIFIER_BE =
-            BLOCK_ENTITIES.register("cee_coupling_rectifier", () -> BlockEntityType.Builder.of(
-                    (pos, state) -> new CouplingRectifierBlockEntity(ElectroSynchronics.COUPLING_RECTIFIER_BE.get(), pos, state),
-                    COUPLING_RECTIFIER.get()).build(null));
-
-    public static final DeferredHolder<SimulatedDeviceType<?>, SimulatedDeviceType<RectifierDevice>> COUPLING_RECTIFIER_DEVICE =
-            DEVICES.register("coupling_rectifier", () -> new SimulatedDeviceType<>(
-                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MOD_ID, "coupling_rectifier"),
                     (type, level, pos, savedData) -> new RectifierDevice(level, pos, savedData, type)));
 
     // Smart three-phase alternator brushes: 1:1 port of CEE's three_phase_alternator_brushes logic.
@@ -109,7 +97,9 @@ public class ElectroSynchronics {
                     (type, level, pos, savedData) -> new DataMeterDevice(level, pos, savedData, type)));
 
     public static final DeferredItem<BlockItem> CEE_RECTIFIER_ITEM = ITEMS.registerSimpleBlockItem("cee_rectifier", CEE_RECTIFIER);
-    public static final DeferredItem<BlockItem> COUPLING_RECTIFIER_ITEM = ITEMS.registerSimpleBlockItem("cee_coupling_rectifier", COUPLING_RECTIFIER);
+    /** Grid-coupling rectifier, only registered when Power Grid is installed (null otherwise). */
+    public static final DeferredItem<BlockItem> COUPLING_RECTIFIER_ITEM = ModList.get().isLoaded(PowerGridCompat.MOD_ID)
+            ? PowerGridCompat.register(BLOCKS, ITEMS, BLOCK_ENTITIES, DEVICES) : null;
     public static final DeferredItem<BlockItem> SMART_ALTERNATOR_ITEM = ITEMS.registerSimpleBlockItem("smart_three_phase_alternator_brushes", SMART_ALTERNATOR);
     public static final DeferredItem<BlockItem> SYNCHROSCOPE_ITEM = ITEMS.registerSimpleBlockItem("synchroscope", SYNCHROSCOPE);
     public static final DeferredItem<BlockItem> FREQUENCY_METER_ITEM = ITEMS.registerSimpleBlockItem("frequency_meter", FREQUENCY_METER);
@@ -121,7 +111,7 @@ public class ElectroSynchronics {
                     .icon(() -> new ItemStack(CEE_RECTIFIER_ITEM.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(CEE_RECTIFIER_ITEM.get());
-                        output.accept(COUPLING_RECTIFIER_ITEM.get());
+                        if (COUPLING_RECTIFIER_ITEM != null) output.accept(COUPLING_RECTIFIER_ITEM.get());
                         output.accept(SMART_ALTERNATOR_ITEM.get());
                         output.accept(SYNCHROSCOPE_ITEM.get());
                         output.accept(FREQUENCY_METER_ITEM.get());
